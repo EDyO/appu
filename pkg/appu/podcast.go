@@ -106,6 +106,7 @@ type Podcast struct {
 		IntroURL      string `yaml:"introURL"`
 		EpisodeBucket string `yaml:"episodeBucket"`
 	} `yaml:"directFields"`
+	YouTube            YouTubeSettings   `yaml:"youtube"`
 	ScriptFieldHooks   []ScriptFieldHook `yaml:"scriptFieldHooks"`
 	EpisodeScriptHooks map[string]string `yaml:"episodeScriptHooks"`
 	trackName          string
@@ -274,6 +275,7 @@ func (p *Podcast) extractDirectProperties() {
 	p.details["album"] = p.DirectFields.Album
 	p.details["intro"] = p.DirectFields.IntroURL
 	p.details["bucket"] = p.DirectFields.EpisodeBucket
+	p.details["youtube"] = p.YouTube
 }
 
 func (p *Podcast) extractProperties() (err error) {

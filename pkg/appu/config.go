@@ -1,14 +1,28 @@
 package appu
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"gopkg.in/ini.v1"
 	"gopkg.in/yaml.v2"
 )
+
+// YouTubeSettings controls optional video publication for each episode.
+type YouTubeSettings struct {
+	Enabled                 bool     `yaml:"enabled"`
+	PrivacyStatus           string   `yaml:"privacyStatus"`
+	CategoryID              string   `yaml:"categoryId"`
+	Language                string   `yaml:"language"`
+	Tags                    []string `yaml:"tags"`
+	MadeForKids             bool     `yaml:"madeForKids"`
+	ContainsSyntheticMedia  bool     `yaml:"containsSyntheticMedia"`
+	HasPaidProductPlacement bool     `yaml:"hasPaidProductPlacement"`
+}
 
 // Config contains all the configuration data from the YAML file.
 // Part of it is used by the appu container.
@@ -18,16 +32,17 @@ type Config struct {
 	Bucket         string `yaml:"bucket"`
 	Cover          string `yaml:"cover"`
 	CoverFileName  string
-	Image          string    `yaml:"image"`
-	Intro          string    `yaml:"intro"`
-	Links          []string  `yaml:"links"`
-	Master         string    `yaml:"master"`
-	PubDate        time.Time `yaml:"pubDate"`
-	Summary        string    `yaml:"summary"`
-	Title          string    `yaml:"title"`
-	TrackNo        int       `yaml:"trackNo"`
-	EpisodeURL     string    `yaml:"episodeURL"`
-	DistributionID string    `yaml:"distributionID"`
+	Image          string          `yaml:"image"`
+	Intro          string          `yaml:"intro"`
+	Links          []string        `yaml:"links"`
+	Master         string          `yaml:"master"`
+	PubDate        time.Time       `yaml:"pubDate"`
+	Summary        string          `yaml:"summary"`
+	Title          string          `yaml:"title"`
+	TrackNo        int             `yaml:"trackNo"`
+	EpisodeURL     string          `yaml:"episodeURL"`
+	DistributionID string          `yaml:"distributionID"`
+	YouTube        YouTubeSettings `yaml:"youtube"`
 	ConfigFileName string
 }
 
@@ -101,7 +116,41 @@ func (c *Config) createConfigFile(configFileName string) {
 		c.year(),
 	))
 	tagSection.Key("comment").SetValue(c.Summary)
+	youtubeSection := cfgINI.Section("youtube-config")
+	youtubeSection.Key("youtube_enabled").SetValue(strconv.FormatBool(c.YouTube.Enabled))
+	youtubeSection.Key("youtube_privacy_status").SetValue(c.youtubePrivacyStatus())
+	youtubeSection.Key("youtube_category_id").SetValue(c.youtubeCategoryID())
+	youtubeSection.Key("youtube_language").SetValue(c.youtubeLanguage())
+	linksJSON, _ := json.Marshal(c.Links)
+	youtubeSection.Key("youtube_links_json").SetValue(string(linksJSON))
+	tagsJSON, _ := json.Marshal(c.YouTube.Tags)
+	youtubeSection.Key("youtube_tags_json").SetValue(string(tagsJSON))
+	youtubeSection.Key("youtube_made_for_kids").SetValue(strconv.FormatBool(c.YouTube.MadeForKids))
+	youtubeSection.Key("youtube_contains_synthetic_media").SetValue(strconv.FormatBool(c.YouTube.ContainsSyntheticMedia))
+	youtubeSection.Key("youtube_paid_product_placement").SetValue(strconv.FormatBool(c.YouTube.HasPaidProductPlacement))
+	youtubeSection.Key("youtube_episode_url").SetValue(c.EpisodeURL)
 	cfgINI.SaveTo(configFileName)
+}
+
+func (c *Config) youtubePrivacyStatus() string {
+	if c.YouTube.PrivacyStatus == "" {
+		return "private"
+	}
+	return c.YouTube.PrivacyStatus
+}
+
+func (c *Config) youtubeCategoryID() string {
+	if c.YouTube.CategoryID == "" {
+		return "28"
+	}
+	return c.YouTube.CategoryID
+}
+
+func (c *Config) youtubeLanguage() string {
+	if c.YouTube.Language == "" {
+		return "es"
+	}
+	return c.YouTube.Language
 }
 
 func (c *Config) episodeName() string {

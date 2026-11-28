@@ -7,6 +7,7 @@ VOLUME /home/appu/podcast
 
 RUN apk --update add \
         ffmpeg \
+        librsvg \
     && rm -rf /var/lib/apt/lists/* \
     && rm /var/cache/apk/*
 

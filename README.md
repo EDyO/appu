@@ -56,10 +56,25 @@ docker build -t ghcr.io/edyo/appu:local appu/.
 docker run --rm \
 	-v ${PWD}/data/cfg:/home/appu/cfg \
 	-v ${HOME}/.aws/credentials:/home/appu/.aws/credentials \
+	-v ${HOME}/.config/appu/youtube-token.json:/home/appu/youtube-token.json:ro \
+	-e YOUTUBE_TOKEN_FILE=/home/appu/youtube-token.json \
 	-v ${PWD}/data/files:/home/appu/files \
 	-v ${PWD}/data/podcast:/home/appu/podcast \
 	ghcr.io/edyo/appu:local
 ```
+
+YouTube uploads are opt-in in `podcast.yaml.sample` (`youtube.enabled: true`).
+Appu uses the final episode title and summary, program-note links, audio URL,
+and the podcast-wide cover image from `directFields.cover` to build and upload
+the 1080p video, with the episode title, a crisp gradient background, and a
+more visible audio-synchronized waveform. The 1080p thumbnail is taken from a
+frame of that video.
+Links are written as plain-text URLs so YouTube can make them clickable.
+Category ID `28` is Science & Technology. Set `privacyStatus` to `unlisted`
+for a review upload or `public` to publish it immediately. `--no-upload` skips
+both S3 and YouTube uploads.
+
+For an existing RSS episode, run `python3 appu/youtube_backfill.py --rss <feed> --episode <GUID-or-MP3-URL> --cover <directFields.cover URL>` to preview the metadata without uploading. Add `--upload` to send one unlisted video for review.
 
 #### Download and update the feed
 

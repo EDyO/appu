@@ -9,7 +9,9 @@ This tool automates the podcast episode publication workflow:
 1. **⬇️ Downloads and merges audio**: Retrieves the master recording, intro, and outro tracks from local paths or remote URLs (HTTP/HTTPS or S3).
 2. **🎛️ Processes audio**: Joins tracks together, normalizes volume levels, y recorta silencios largos de forma suave.
 3. **📝 Embeds metadata**: Fills ID3 tags with episode information and embeds cover artwork.
-4. **☁️ Optionally uploads**: Publishes the final audio file to an S3 bucket (can be skipped with `--no-upload` flag).
+4. **☁️ Optionally uploads**: Publishes the final audio file to an S3 bucket and, when enabled, uploads a cover-art video to YouTube (both can be skipped with `--no-upload`).
+
+For YouTube, Appu turns the final MP3 into a 1080p MP4 with a crisp gradient background, the podcast cover, episode title, and a thicker audio-synchronized waveform. It also selects a 1080p thumbnail from a frame of that video. The summary, program links, audio URL, language, category, tags, and visibility come from the episode configuration.
 
 All configuration is managed through a single INI-format `config.cfg` file.
 
@@ -117,6 +119,90 @@ track   = 1
 year    = 2026
 comment = A great episode about podcasting.
 ```
+
+### YouTube publication
+
+YouTube publishing is optional and disabled by default. The podcast-level
+`youtube` section in `podcast.yaml` controls it:
+
+```yaml
+youtube:
+  enabled: true
+  privacyStatus: unlisted # Use public to publish immediately.
+  categoryId: "28" # Science & Technology
+  language: es
+  madeForKids: false
+  containsSyntheticMedia: false
+  hasPaidProductPlacement: false
+  tags:
+  - Entre Dev y Ops
+  - podcast
+  - DevOps
+```
+
+The episode summary and links extracted from the program notes are used in the
+video description. Links are included as full plain-text URLs so YouTube can
+make them clickable; Markdown link syntax is not used. The image configured in
+`directFields.cover` is used as the video's still frame, and the episode MP3
+URL is included as a listening link. Category ID `28` is Science & Technology.
+
+The audience, altered/synthetic media, and paid placement declarations are
+sent with the upload. Set each field to `true` when it applies to an episode.
+They default to `false`; review paid sponsorship and synthetic media per episode
+when those can vary.
+
+Create an OAuth Desktop app client in Google Cloud, enable YouTube Data API v3,
+and authorize the channel account once. The helper saves the refresh token
+outside the repository with owner-only file permissions:
+
+```bash
+python3 appu/youtube_auth.py \
+  --client-secrets /path/to/client_secret.json
+```
+
+By default the token is saved to `~/.config/appu/youtube-token.json`. For Docker,
+mount it read-only and set `YOUTUBE_TOKEN_FILE` to its container path. Never
+commit the client-secret or token JSON files. Google OAuth apps in External
+Testing mode expire user authorizations after seven days, so periodic
+reauthorization is required while the app remains in that mode.
+
+### Upload one episode already in the RSS feed
+
+`youtube_backfill.py` selects one episode by its RSS GUID or MP3 enclosure URL.
+Pass the same podcast cover URL or file configured in `directFields.cover`; it
+never takes artwork from an episode page or RSS feed. It uses the RSS title,
+description and date, then downloads the published MP3 and uploads a cover-art
+video in the Science & Technology category (ID `28`). Without `--upload`,
+it only previews the selected metadata and does not download media or contact
+YouTube. Uploads default to `unlisted` for review.
+
+```bash
+python3 appu/youtube_backfill.py \
+  --rss https://podcast.example.com/feed.xml \
+  --episode https://podcast.example.com/episodes/episode-001.mp3 \
+  --cover https://podcast.example.com/media/podcast-cover.png
+```
+
+After reviewing the preview, add `--upload` to perform the upload.
+Set `YOUTUBE_TOKEN_FILE` to the authorized token path when it is not at the
+default location. Repeating `--upload` creates another YouTube video; this
+single-episode command does not yet maintain a batch progress manifest.
+
+### Upload an already-published episode with GitHub Actions
+
+The **Upload published episode to YouTube** workflow can be started manually
+from the Actions tab. Enter the exact MP3 enclosure URL from the RSS feed (or
+the episode GUID), choose the visibility, and run the workflow. It uses the
+fixed podcast cover and defaults to `unlisted` so the video can be reviewed
+before changing its visibility. Run it once per episode; it does not publish
+the episode again to the podcast feed.
+
+Add a repository Actions secret named `YOUTUBE_TOKEN_JSON` containing the full
+authorized OAuth token JSON created by `youtube_auth.py`. It includes the
+refresh token and OAuth client fields, so treat it as a password and never add
+it to the repository. The workflow writes it to a temporary runner file and
+removes that file when the job ends. The workflow must be merged to the default
+branch before it can be started from the Actions tab.
 
 ## 🎛️ Flags & Options
 

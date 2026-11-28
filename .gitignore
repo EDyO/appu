@@ -117,3 +117,8 @@ Icon\r
 appu/config-test.cfg
 appu/cfg/config.cfg
 appu/cfg/
+
+# OAuth client credentials and user tokens
+client_secret*.json
+client_secrets.json
+youtube-token.json

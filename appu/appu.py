@@ -9,6 +9,7 @@ from audio import (
     add_tail_silence,
 )
 from publish import upload_file
+from youtube import upload_episode
 
 logger = get_logger()
 cfg = parse_config()
@@ -57,9 +58,18 @@ final.export(
 
 logger.info("Done! File {} generated correctly".format(cfg['final_file']))
 
-# Skip upload when user requests no-upload or when podcast_bucket is empty
-if "--no-upload" in sys.argv or not cfg.get('podcast_bucket'):
-    logger.info("Skipping upload (no-upload flag or empty podcast_bucket).")
+# --no-upload skips all external publishing destinations.
+if "--no-upload" in sys.argv:
+    logger.info("Skipping all uploads because --no-upload was specified.")
 else:
-    if upload_file(cfg['final_file'], cfg['podcast_bucket']):
-        logger.info("Episode uploaded to {}".format(cfg['podcast_bucket']))
+    if cfg.get('podcast_bucket'):
+        if upload_file(cfg['final_file'], cfg['podcast_bucket']):
+            logger.info("Episode uploaded to {}".format(cfg['podcast_bucket']))
+
+    if cfg.get("youtube_enabled", "false").strip().lower() == "true":
+        video_id = upload_episode(
+            cfg,
+            cfg['final_file'],
+            cfg['cover_file'],
+        )
+        logger.info("Episode uploaded to YouTube with ID %s", video_id)

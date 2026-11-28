@@ -8,6 +8,22 @@ directFields:
   artist: Me
   album: My Podcast
   episodeBucket: mypodcast-episodes
+
+# Optional YouTube publishing. Leave disabled until the channel has been
+# authorized and the generated episode metadata has been reviewed.
+youtube:
+  enabled: false
+  privacyStatus: public
+  categoryId: "28"
+  language: es
+  madeForKids: false
+  containsSyntheticMedia: false
+  hasPaidProductPlacement: false
+  tags:
+  - Entre Dev y Ops
+  - podcast
+  - DevOps
+
 scriptFieldHooks:
 - name: title
   hook: /html/body/p/span[contains(@style,"font-size:24pt;")]
