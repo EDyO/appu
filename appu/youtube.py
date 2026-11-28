@@ -127,7 +127,7 @@ def build_video_metadata(cfg):
         if episode_tag not in tags:
             tags.append(episode_tag)
 
-    privacy_status = cfg.get("youtube_privacy_status", "private").strip().lower()
+    privacy_status = cfg.get("youtube_privacy_status", "public").strip().lower()
     if privacy_status not in VALID_PRIVACY_STATUSES:
         raise ValueError(
             "youtube_privacy_status must be one of: {}".format(

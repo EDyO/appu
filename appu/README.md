@@ -122,13 +122,13 @@ comment = A great episode about podcasting.
 
 ### YouTube publication
 
-YouTube publishing is optional and disabled by default. The podcast-level
-`youtube` section in `podcast.yaml` controls it:
+YouTube publishing is enabled by default in the podcast template. The
+podcast-level `youtube` section in `podcast.yaml` controls it:
 
 ```yaml
 youtube:
   enabled: true
-  privacyStatus: unlisted # Use public to publish immediately.
+  privacyStatus: public
   categoryId: "28" # Science & Technology
   language: es
   madeForKids: false
@@ -174,7 +174,8 @@ never takes artwork from an episode page or RSS feed. It uses the RSS title,
 description and date, then downloads the published MP3 and uploads a cover-art
 video in the Science & Technology category (ID `28`). Without `--upload`,
 it only previews the selected metadata and does not download media or contact
-YouTube. Uploads default to `unlisted` for review.
+YouTube. Uploads default to `public`; use `unlisted` or `private` when you want
+to review a video before publishing it.
 
 ```bash
 python3 appu/youtube_backfill.py \
@@ -193,9 +194,8 @@ single-episode command does not yet maintain a batch progress manifest.
 The **Upload published episode to YouTube** workflow can be started manually
 from the Actions tab. Enter the exact MP3 enclosure URL from the RSS feed (or
 the episode GUID), choose the visibility, and run the workflow. It uses the
-fixed podcast cover and defaults to `unlisted` so the video can be reviewed
-before changing its visibility. Run it once per episode; it does not publish
-the episode again to the podcast feed.
+fixed podcast cover and defaults to `public`. Run it once per episode; it does
+not publish the episode again to the podcast feed.
 
 Add a repository Actions secret named `YOUTUBE_TOKEN_JSON` containing the full
 authorized OAuth token JSON created by `youtube_auth.py`. It includes the

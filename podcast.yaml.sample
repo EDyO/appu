@@ -9,10 +9,10 @@ directFields:
   album: My Podcast
   episodeBucket: mypodcast-episodes
 
-# Optional YouTube publishing. Leave disabled until the channel has been
-# authorized and the generated episode metadata has been reviewed.
+# YouTube publishing is enabled by default. Configure OAuth credentials in
+# the environment that runs Appu before publishing episodes.
 youtube:
-  enabled: false
+  enabled: true
   privacyStatus: public
   categoryId: "28"
   language: es

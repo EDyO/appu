@@ -134,7 +134,7 @@ func (c *Config) createConfigFile(configFileName string) {
 
 func (c *Config) youtubePrivacyStatus() string {
 	if c.YouTube.PrivacyStatus == "" {
-		return "private"
+		return "public"
 	}
 	return c.YouTube.PrivacyStatus
 }

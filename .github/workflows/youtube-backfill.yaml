@@ -15,7 +15,7 @@ on:
       privacy_status:
         description: Visibility for the uploaded video
         required: true
-        default: unlisted
+        default: public
         type: choice
         options:
           - unlisted
