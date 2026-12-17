@@ -11,13 +11,15 @@ import (
 	"github.com/mmcdole/gofeed"
 )
 
-// AddNewEpisode creates a new episode from `cfg` and adds it to `feed`.
-func AddNewEpisode(cfg *Config, feed *podcast.Podcast) error {
+// UpsertEpisode replaces every feed item with the episode GUID from `cfg`,
+// then adds the current episode metadata to `feed`.
+func UpsertEpisode(cfg *Config, feed *podcast.Podcast) error {
 	description := cfg.Summary + "\n"
 	for _, link := range cfg.Links {
 		description += link + "\n"
 	}
 	newItem := podcast.Item{
+		GUID:        cfg.EpisodeURL,
 		Title:       cfg.Title,
 		Description: description,
 		PubDate:     &cfg.PubDate,
@@ -28,11 +30,29 @@ func AddNewEpisode(cfg *Config, feed *podcast.Podcast) error {
 	}
 	newItem.AddEnclosure(cfg.EpisodeURL, podcast.MP3, int64(length))
 
+	// A previous publication may already contain one or more entries with this
+	// GUID. Remove all of them so a rerun repairs duplicates as well as updates
+	// existing metadata.
+	items := make([]*podcast.Item, 0, len(feed.Items))
+	for _, item := range feed.Items {
+		if item.GUID == newItem.GUID {
+			continue
+		}
+		items = append(items, item)
+	}
+	feed.Items = items
+
 	if _, err := feed.AddItem(newItem); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+// AddNewEpisode is kept for compatibility; it now updates an existing episode
+// with the same GUID instead of appending a duplicate.
+func AddNewEpisode(cfg *Config, feed *podcast.Podcast) error {
+	return UpsertEpisode(cfg, feed)
 }
 
 // ReadXML loads XML from a file into a `podcast.Podcast` for processing.
@@ -78,6 +98,7 @@ func ReadXML(cfg *Config, feedFileName string) (*podcast.Podcast, error) {
 
 	for _, item := range feed.Items {
 		podcastItem := podcast.Item{
+			GUID:        item.GUID,
 			Title:       item.Title,
 			Description: item.Description,
 			PubDate:     item.PublishedParsed,

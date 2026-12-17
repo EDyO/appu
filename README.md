@@ -67,6 +67,10 @@ docker run --rm \
 ./feedupdater http://my.podcast.com/podcast/feed.xml mypodcast-XX.yaml > new_feed.xml
 ```
 
+`feedupdater` replaces any existing feed entries with the same GUID before
+adding the current metadata. Re-running publication therefore updates the
+episode in place and also removes duplicate entries with that GUID.
+
 #### Upload the new feed
 
 ```bash
