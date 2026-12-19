@@ -85,9 +85,10 @@ func TestUpsertEpisodeReplacesDuplicateGUIDsFromFeed(t *testing.T) {
     <link>https://podcast.example.com</link>
     <description>Example feed</description>
     <itunes:owner><itunes:name>Host</itunes:name><itunes:email>host@example.com</itunes:email></itunes:owner>
+    <item><title>Earlier episode</title><guid>https://podcast.example.com/episodes/108.mp3</guid><description>Keep this one</description><pubDate>Thu, 10 Dec 2026 08:35:50 +0000</pubDate><enclosure url="https://podcast.example.com/episodes/108.mp3" length="10" type="audio/mpeg"/></item>
     <item><title>Old title</title><guid>` + episodeURL + `</guid><description>Old description</description><pubDate>Thu, 17 Dec 2026 08:35:50 +0000</pubDate><enclosure url="` + episodeURL + `" length="10" type="audio/mpeg"/></item>
     <item><title>Duplicate title</title><guid>` + episodeURL + `</guid><description>Duplicate description</description><pubDate>Thu, 17 Dec 2026 08:35:50 +0000</pubDate><enclosure url="` + episodeURL + `" length="10" type="audio/mpeg"/></item>
-    <item><title>Unrelated episode</title><guid>https://podcast.example.com/episodes/108.mp3</guid><description>Keep this one</description><pubDate>Thu, 10 Dec 2026 08:35:50 +0000</pubDate><enclosure url="https://podcast.example.com/episodes/108.mp3" length="10" type="audio/mpeg"/></item>
+    <item><title>Later episode</title><guid>https://podcast.example.com/episodes/110.mp3</guid><description>Keep this later one</description><pubDate>Thu, 18 Dec 2026 08:35:50 +0000</pubDate><enclosure url="https://podcast.example.com/episodes/110.mp3" length="10" type="audio/mpeg"/></item>
   </channel>
 </rss>`
 
@@ -133,5 +134,19 @@ func TestUpsertEpisodeReplacesDuplicateGUIDsFromFeed(t *testing.T) {
 	}
 	if !unrelatedFound {
 		t.Error("upsert removed an unrelated feed item")
+	}
+
+	wantGUIDs := []string{
+		"https://podcast.example.com/episodes/108.mp3",
+		episodeURL,
+		"https://podcast.example.com/episodes/110.mp3",
+	}
+	if len(feed.Items) != len(wantGUIDs) {
+		t.Fatalf("feed item count = %d, want %d", len(feed.Items), len(wantGUIDs))
+	}
+	for i, wantGUID := range wantGUIDs {
+		if feed.Items[i].GUID != wantGUID {
+			t.Errorf("feed item %d GUID = %q, want %q", i, feed.Items[i].GUID, wantGUID)
+		}
 	}
 }
