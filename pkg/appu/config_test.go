@@ -2,6 +2,7 @@ package appu
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -65,5 +66,25 @@ func TestConfig(t *testing.T) {
 		if configFileContents != expectedConfigContents {
 			t.Errorf("Expected configuration contents are not matching: \ngot \n'%v'expected \n'%v'", configFileContents, expectedConfigContents)
 		}
+	}
+}
+
+func TestLoadConfigYAML(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "episode.yaml")
+	configYAML := []byte("title: Podcast 1 - My Podcast\ntrackNo: 1\n")
+	if err := os.WriteFile(configPath, configYAML, 0o644); err != nil {
+		t.Errorf("Unexpected error writing config YAML: %v", err)
+	}
+
+	cfg, err := LoadConfigYAML(configPath)
+	if err != nil {
+		t.Errorf("Unexpected error loading config YAML: %v", err)
+		return
+	}
+	if cfg.Title != "Podcast 1 - My Podcast" {
+		t.Errorf("wrong title '%s', expected 'Podcast 1 - My Podcast'", cfg.Title)
+	}
+	if cfg.TrackNo != 1 {
+		t.Errorf("wrong trackNo '%d', expected '1'", cfg.TrackNo)
 	}
 }
