@@ -11,8 +11,8 @@ import (
 	"github.com/mmcdole/gofeed"
 )
 
-// UpsertEpisode replaces every feed item with the episode GUID from `cfg`,
-// then adds the current episode metadata to `feed`.
+// UpsertEpisode replaces every feed item with the episode GUID from `cfg`
+// in place, then adds the current episode metadata to `feed` when needed.
 func UpsertEpisode(cfg *Config, feed *podcast.Podcast) error {
 	description := cfg.Summary + "\n"
 	for _, link := range cfg.Links {
@@ -31,11 +31,16 @@ func UpsertEpisode(cfg *Config, feed *podcast.Podcast) error {
 	newItem.AddEnclosure(cfg.EpisodeURL, podcast.MP3, int64(length))
 
 	// A previous publication may already contain one or more entries with this
-	// GUID. Remove all of them so a rerun repairs duplicates as well as updates
-	// existing metadata.
+	// GUID. Keep the first match position, drop every match, then put the
+	// updated item back in that original slot so a rerun repairs duplicates
+	// without moving the episode to the end of the feed.
 	items := make([]*podcast.Item, 0, len(feed.Items))
+	insertAt := -1
 	for _, item := range feed.Items {
 		if item.GUID == newItem.GUID {
+			if insertAt == -1 {
+				insertAt = len(items)
+			}
 			continue
 		}
 		items = append(items, item)
@@ -44,6 +49,13 @@ func UpsertEpisode(cfg *Config, feed *podcast.Podcast) error {
 
 	if _, err := feed.AddItem(newItem); err != nil {
 		return err
+	}
+	if insertAt >= 0 {
+		added := feed.Items[len(feed.Items)-1]
+		feed.Items = feed.Items[:len(feed.Items)-1]
+		feed.Items = append(feed.Items, nil)
+		copy(feed.Items[insertAt+1:], feed.Items[insertAt:])
+		feed.Items[insertAt] = added
 	}
 
 	return nil
