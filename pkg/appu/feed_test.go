@@ -1,8 +1,13 @@
 package appu
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/eduncan911/podcast"
 )
 
 func MockGetEpisodeLength(length int, err error) func(string) (int, error) {
@@ -62,5 +67,71 @@ func TestCreateFeedItem(t *testing.T) {
 		if newEpisodeTag.Tag != "item" {
 			t.Errorf("wrong tag '%s', expected 'item'", newEpisodeTag.Tag)
 		}
+	}
+}
+
+func TestUpsertEpisodeReplacesDuplicateGUIDsFromFeed(t *testing.T) {
+	originalGetEpisodeLength := GetEpisodeLength
+	GetEpisodeLength = MockGetEpisodeLength(1900000, nil)
+	t.Cleanup(func() {
+		GetEpisodeLength = originalGetEpisodeLength
+	})
+
+	episodeURL := "https://podcast.example.com/episodes/109.mp3"
+	feedXML := `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Example Podcast</title>
+    <link>https://podcast.example.com</link>
+    <description>Example feed</description>
+    <itunes:owner><itunes:name>Host</itunes:name><itunes:email>host@example.com</itunes:email></itunes:owner>
+    <item><title>Old title</title><guid>` + episodeURL + `</guid><description>Old description</description><pubDate>Thu, 17 Dec 2026 08:35:50 +0000</pubDate><enclosure url="` + episodeURL + `" length="10" type="audio/mpeg"/></item>
+    <item><title>Duplicate title</title><guid>` + episodeURL + `</guid><description>Duplicate description</description><pubDate>Thu, 17 Dec 2026 08:35:50 +0000</pubDate><enclosure url="` + episodeURL + `" length="10" type="audio/mpeg"/></item>
+    <item><title>Unrelated episode</title><guid>https://podcast.example.com/episodes/108.mp3</guid><description>Keep this one</description><pubDate>Thu, 10 Dec 2026 08:35:50 +0000</pubDate><enclosure url="https://podcast.example.com/episodes/108.mp3" length="10" type="audio/mpeg"/></item>
+  </channel>
+</rss>`
+
+	feedPath := filepath.Join(t.TempDir(), "feed.xml")
+	if err := os.WriteFile(feedPath, []byte(feedXML), 0600); err != nil {
+		t.Fatalf("write feed fixture: %v", err)
+	}
+
+	pubDate := time.Date(2026, 12, 17, 9, 37, 50, 0, time.UTC)
+	cfg := &Config{
+		EpisodeURL: episodeURL,
+		Title:      "EDyO 109 - Corrected title",
+		Summary:    "Updated episode notes",
+		Links:      []string{"https://example.com/notes"},
+		PubDate:    pubDate,
+	}
+	feed, err := ReadXML(cfg, feedPath)
+	if err != nil {
+		t.Fatalf("read feed: %v", err)
+	}
+	if err := UpsertEpisode(cfg, feed); err != nil {
+		t.Fatalf("upsert episode: %v", err)
+	}
+
+	var matches []*podcast.Item
+	var unrelatedFound bool
+	for _, item := range feed.Items {
+		if item.GUID == episodeURL {
+			matches = append(matches, item)
+		}
+		if item.GUID == "https://podcast.example.com/episodes/108.mp3" {
+			unrelatedFound = true
+		}
+	}
+	if len(matches) != 1 {
+		t.Fatalf("expected one item with GUID %q, got %d", episodeURL, len(matches))
+	}
+	if got, want := matches[0].Title, cfg.Title; got != want {
+		t.Errorf("updated title = %q, want %q", got, want)
+	}
+	if !strings.Contains(matches[0].Description, cfg.Summary) {
+		t.Errorf("updated description %q does not contain summary %q", matches[0].Description, cfg.Summary)
+	}
+	if !unrelatedFound {
+		t.Error("upsert removed an unrelated feed item")
 	}
 }

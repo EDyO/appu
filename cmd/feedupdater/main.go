@@ -29,9 +29,9 @@ func main() {
 		log.Fatalf("Error parsing feed: %v", err)
 	}
 
-	err = appu.AddNewEpisode(cfg, feed)
+	err = appu.UpsertEpisode(cfg, feed)
 	if err != nil {
-		log.Fatalf("Error adding new episode: %v", err)
+		log.Fatalf("Error updating feed episode: %v", err)
 	}
 
 	appu.WriteXML(feed)
