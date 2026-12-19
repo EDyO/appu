@@ -1,15 +1,10 @@
 -i https://pypi.org/simple
 -r requirements.txt
-attrs==19.3.0
 autopep8==1.5.2
-importlib-metadata==1.6.0 ; python_version < '3.8'
-more-itertools==8.3.0
-packaging==20.3
-pluggy==0.13.1
-py==1.10.0
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
 pycodestyle==2.6.0
-pyparsing==2.4.7
-pytest==5.4.2
-six==1.14.0
+pygments==2.21.0
+pytest==9.0.3
 wcwidth==0.1.9
-zipp==3.1.0

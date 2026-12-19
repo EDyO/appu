@@ -16,7 +16,7 @@ All configuration is managed through a single INI-format `config.cfg` file.
 ## ✅ Requirements
 
 You'll need:
-* 🐍 Python 3.7+
+* 🐍 Python 3.12
 * 📦 Dependencies listed in `requirements.txt` (installed automatically in Docker)
 * 🔑 AWS credentials (if uploading to S3)
 * 🐳 [Optional] Docker for containerized execution
