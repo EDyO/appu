@@ -12,7 +12,7 @@ require (
 
 require (
 	github.com/antchfx/htmlquery v1.2.4
-	github.com/antchfx/xpath v1.2.0
+	github.com/antchfx/xpath v1.3.6
 	github.com/eduncan911/podcast v1.4.2
 	github.com/ifosch/stationery v0.1.2
 	github.com/mmcdole/gofeed v1.2.1
