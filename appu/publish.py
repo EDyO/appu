@@ -26,9 +26,17 @@ def upload_file(file_name, bucket, object_name=None, s3_client=None):
     if object_name is None:
         object_name = file_name
 
+    extra_args = None
+    if file_name.endswith('.mp3') or object_name.endswith('.mp3'):
+        extra_args = {'ContentType': 'audio/mpeg'}
+
     # Upload the file, catching possible errors.
     try:
-        response = s3_client.upload_file(file_name, bucket, object_name)
+        if extra_args is None:
+            response = s3_client.upload_file(file_name, bucket, object_name)
+        else:
+            response = s3_client.upload_file(
+                file_name, bucket, object_name, ExtraArgs=extra_args)
     except ClientError as e:
         logging.error(e)
         return False
