@@ -11,7 +11,34 @@ jobs:
       - name: Build Docker image
         run: docker build --pull --rm -f "appu/Dockerfile" -t appu appu/.
       - name: Run tests in Docker container
-        run: docker run --rm appu /bin/sh -c 'pip install -r dev-requirements.txt; python -m pytest'
+        run: |
+          cleanup() { docker rm -f appu-pytest >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run --name appu-pytest appu /bin/sh -c 'pip install -r dev-requirements.txt && python -m pytest --cov=. --cov-report=term-missing --cov-report=xml:coverage.xml'
+          docker cp appu-pytest:/home/appu/coverage.xml coverage-python.xml
+      - name: Map coverage paths to the repository
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("coverage-python.xml")
+          text = path.read_text()
+          text = text.replace("<source>/home/appu</source>", "<source>.</source>")
+          for module in ("appu.py", "audio.py", "cli.py", "publish.py"):
+              text = text.replace(
+                  f'filename="{module}"',
+                  f'filename="appu/{module}"',
+              )
+          path.write_text(text)
+          PY
+      - name: Upload Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          file: coverage-python.xml
+          format: cobertura
+          flag-name: python
+          parallel: true
   test:
     runs-on: ubuntu-latest
     steps:
@@ -31,6 +58,17 @@ jobs:
         uses: shogo82148/actions-goveralls@v1
         with:
           path-to-profile: profile.cov
+          flag-name: go
+          parallel: true
+  coveralls:
+    needs: [pytest, test]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Finish Coveralls
+        uses: shogo82148/actions-goveralls@v1
+        with:
+          parallel-finished: true
   check-formatting:
     runs-on: ubuntu-latest
     steps:

@@ -7,4 +7,6 @@ pluggy==1.7.0
 pycodestyle==2.6.0
 pygments==2.21.0
 pytest==9.0.3
+pytest-cov==7.1.0
+coverage==7.18.0
 wcwidth==0.1.9
