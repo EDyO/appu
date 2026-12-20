@@ -55,9 +55,11 @@ jobs:
         run: |
           go test -v ./... -race -coverprofile=profile.cov
       - name: Upload Coveralls
-        uses: shogo82148/actions-goveralls@v1
+        uses: coverallsapp/github-action@v2
         with:
-          path-to-profile: profile.cov
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          file: profile.cov
+          format: golang
           flag-name: go
           parallel: true
   coveralls:
@@ -65,9 +67,12 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v2
       - name: Finish Coveralls
-        uses: shogo82148/actions-goveralls@v1
+        uses: coverallsapp/github-action@v2
         with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           parallel-finished: true
   check-formatting:
     runs-on: ubuntu-latest
