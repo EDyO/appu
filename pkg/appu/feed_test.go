@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/beevik/etree"
 	"github.com/eduncan911/podcast"
 )
 
@@ -26,7 +27,11 @@ func TestCreateFeedItem(t *testing.T) {
 	if err != nil {
 		t.Errorf("Error parsing fake date: %v", err)
 	}
+	originalGetEpisodeLength := GetEpisodeLength
 	GetEpisodeLength = MockGetEpisodeLength(1900000, nil)
+	t.Cleanup(func() {
+		GetEpisodeLength = originalGetEpisodeLength
+	})
 
 	tcs := []struct {
 		Config                                                                 *Config
@@ -53,7 +58,7 @@ func TestCreateFeedItem(t *testing.T) {
 			"Podcast 1 - My Podcast",
 			"https://my.podcast.com/podcast/mypodcast-1.mp3",
 			"https://my.podcast.com/podcast/mypodcast-1.mp3",
-			"In this episode I'll talk about my podcast.",
+			"In this episode I'll talk about my podcast.\nOne mentioned link - https://my.podcast.com/referrals\n",
 			FakeDate.Format(time.RFC1123Z),
 			"1900000",
 			"https://my.podcast.com/podcast/mypodcast-1.mp3",
@@ -64,11 +69,128 @@ func TestCreateFeedItem(t *testing.T) {
 		newEpisodeTag, err := CreateFeedItem(tc.Config)
 		if err != nil {
 			t.Errorf("Unexpected error creating feed item: %v", err)
+			continue
 		}
 
 		if newEpisodeTag.Tag != "item" {
 			t.Errorf("wrong tag '%s', expected 'item'", newEpisodeTag.Tag)
 		}
+		assertFeedItemText(t, newEpisodeTag, "title", tc.Title)
+		assertFeedItemText(t, newEpisodeTag, "link", tc.Link)
+		assertFeedItemText(t, newEpisodeTag, "guid", tc.GUID)
+		assertFeedItemText(t, newEpisodeTag, "description", tc.Description)
+		assertFeedItemText(t, newEpisodeTag, "pubDate", tc.PubDate)
+		enclosure := newEpisodeTag.SelectElement("enclosure")
+		if enclosure == nil {
+			t.Fatal("expected enclosure element")
+		}
+		if got := enclosure.SelectAttrValue("length", ""); got != tc.EnclosureLength {
+			t.Errorf("enclosure length = %q, want %q", got, tc.EnclosureLength)
+		}
+		if got := enclosure.SelectAttrValue("type", ""); got != "audio/mpeg" {
+			t.Errorf("enclosure type = %q, want audio/mpeg", got)
+		}
+		if got := enclosure.SelectAttrValue("url", ""); got != tc.EnclosureURL {
+			t.Errorf("enclosure url = %q, want %q", got, tc.EnclosureURL)
+		}
+	}
+}
+
+func TestAddNewEpisodeUpdatesExistingGUID(t *testing.T) {
+	originalGetEpisodeLength := GetEpisodeLength
+	GetEpisodeLength = MockGetEpisodeLength(1900000, nil)
+	t.Cleanup(func() {
+		GetEpisodeLength = originalGetEpisodeLength
+	})
+
+	episodeURL := "https://podcast.example.com/episodes/109.mp3"
+	feedPath := writeFeedFixture(t, sampleFeedXML(`
+    <item>
+      <title>Old title</title>
+      <guid>`+episodeURL+`</guid>
+      <description>Old description</description>
+      <pubDate>Thu, 17 Dec 2026 08:35:50 +0000</pubDate>
+      <enclosure url="`+episodeURL+`" length="10" type="audio/mpeg"/>
+    </item>`))
+
+	cfg := &Config{
+		EpisodeURL: episodeURL,
+		Title:      "EDyO 109 - Corrected title",
+		Summary:    "Updated episode notes",
+		PubDate:    time.Date(2026, 12, 17, 9, 37, 50, 0, time.UTC),
+	}
+	feed, err := ReadXML(cfg, feedPath)
+	if err != nil {
+		t.Fatalf("read feed: %v", err)
+	}
+	if err := AddNewEpisode(cfg, feed); err != nil {
+		t.Fatalf("AddNewEpisode: %v", err)
+	}
+
+	if len(feed.Items) != 1 {
+		t.Fatalf("feed item count = %d, want 1", len(feed.Items))
+	}
+	if feed.Items[0].GUID != episodeURL {
+		t.Errorf("GUID = %q, want %q", feed.Items[0].GUID, episodeURL)
+	}
+	if feed.Items[0].Title != cfg.Title {
+		t.Errorf("title = %q, want %q", feed.Items[0].Title, cfg.Title)
+	}
+}
+
+func TestAddNewEpisodeAppendsNewGUID(t *testing.T) {
+	originalGetEpisodeLength := GetEpisodeLength
+	GetEpisodeLength = MockGetEpisodeLength(1900000, nil)
+	t.Cleanup(func() {
+		GetEpisodeLength = originalGetEpisodeLength
+	})
+
+	feedPath := writeFeedFixture(t, sampleFeedXML(`
+    <item>
+      <title>Earlier episode</title>
+      <guid>https://podcast.example.com/episodes/108.mp3</guid>
+      <description>Keep this one</description>
+      <pubDate>Thu, 10 Dec 2026 08:35:50 +0000</pubDate>
+      <enclosure url="https://podcast.example.com/episodes/108.mp3" length="10" type="audio/mpeg"/>
+    </item>`))
+
+	cfg := &Config{
+		EpisodeURL: "https://podcast.example.com/episodes/109.mp3",
+		Title:      "EDyO 109 - New episode",
+		Summary:    "New episode notes",
+		PubDate:    time.Date(2026, 12, 17, 9, 37, 50, 0, time.UTC),
+	}
+	feed, err := ReadXML(cfg, feedPath)
+	if err != nil {
+		t.Fatalf("read feed: %v", err)
+	}
+	if err := AddNewEpisode(cfg, feed); err != nil {
+		t.Fatalf("AddNewEpisode: %v", err)
+	}
+
+	if len(feed.Items) != 2 {
+		t.Fatalf("feed item count = %d, want 2", len(feed.Items))
+	}
+	if feed.Items[0].GUID != "https://podcast.example.com/episodes/108.mp3" {
+		t.Errorf("first GUID = %q, want the existing episode", feed.Items[0].GUID)
+	}
+	if feed.Items[1].GUID != cfg.EpisodeURL {
+		t.Errorf("second GUID = %q, want %q", feed.Items[1].GUID, cfg.EpisodeURL)
+	}
+	if feed.Items[1].Title != cfg.Title {
+		t.Errorf("new title = %q, want %q", feed.Items[1].Title, cfg.Title)
+	}
+}
+
+func assertFeedItemText(t *testing.T, item *etree.Element, tag, want string) {
+	t.Helper()
+	element := item.SelectElement(tag)
+	if element == nil {
+		t.Errorf("missing %s element", tag)
+		return
+	}
+	if got := element.Text(); got != want {
+		t.Errorf("%s = %q, want %q", tag, got, want)
 	}
 }
 

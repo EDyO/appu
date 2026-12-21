@@ -3,6 +3,7 @@ package appu
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -86,5 +87,45 @@ func TestLoadConfigYAML(t *testing.T) {
 	}
 	if cfg.TrackNo != 1 {
 		t.Errorf("wrong trackNo '%d', expected '1'", cfg.TrackNo)
+	}
+}
+
+func TestLoadConfigYAMLMissingFile(t *testing.T) {
+	_, err := LoadConfigYAML(filepath.Join(t.TempDir(), "missing.yaml"))
+	if err == nil {
+		t.Fatal("expected LoadConfigYAML to fail for a missing file")
+	}
+}
+
+func TestLoadConfigYAMLInvalidYAML(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "episode.yaml")
+	if err := os.WriteFile(configPath, []byte("title: [unterminated\n"), 0o644); err != nil {
+		t.Fatalf("write invalid YAML: %v", err)
+	}
+
+	_, err := LoadConfigYAML(configPath)
+	if err == nil {
+		t.Fatal("expected LoadConfigYAML to fail for invalid YAML")
+	}
+}
+
+func TestPrepareFilesDownloadFailure(t *testing.T) {
+	originalDownloadFile := DownloadFile
+	DownloadFile = func(string, string) error {
+		return os.ErrPermission
+	}
+	t.Cleanup(func() {
+		DownloadFile = originalDownloadFile
+	})
+
+	cfg := &Config{
+		Cover: "https://my.podcast.com/media/cover.png",
+	}
+	err := cfg.PrepareFiles()
+	if err == nil {
+		t.Fatal("expected PrepareFiles to fail when the cover download fails")
+	}
+	if !strings.Contains(err.Error(), "error downloading cover file") {
+		t.Errorf("PrepareFiles error = %q, want cover download failure", err)
 	}
 }
