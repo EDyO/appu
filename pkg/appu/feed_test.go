@@ -1,6 +1,8 @@
 package appu
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,5 +150,201 @@ func TestUpsertEpisodeReplacesDuplicateGUIDsFromFeed(t *testing.T) {
 		if feed.Items[i].GUID != wantGUID {
 			t.Errorf("feed item %d GUID = %q, want %q", i, feed.Items[i].GUID, wantGUID)
 		}
+	}
+}
+
+func writeFeedFixture(t *testing.T, contents string) string {
+	t.Helper()
+	feedPath := filepath.Join(t.TempDir(), "feed.xml")
+	if err := os.WriteFile(feedPath, []byte(contents), 0600); err != nil {
+		t.Fatalf("write feed fixture: %v", err)
+	}
+	return feedPath
+}
+
+func sampleFeedXML(items string) string {
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Example Podcast</title>
+    <link>https://podcast.example.com</link>
+    <description>Example feed</description>
+    <itunes:owner><itunes:name>Host</itunes:name><itunes:email>host@example.com</itunes:email></itunes:owner>
+` + items + `
+  </channel>
+</rss>`
+}
+
+func TestReadXMLMissingFile(t *testing.T) {
+	_, err := ReadXML(&Config{}, filepath.Join(t.TempDir(), "missing.xml"))
+	if err == nil {
+		t.Fatal("expected ReadXML to fail for a missing feed file")
+	}
+}
+
+func TestReadXMLInvalidXML(t *testing.T) {
+	feedPath := writeFeedFixture(t, "this is not xml")
+	_, err := ReadXML(&Config{PubDate: time.Now()}, feedPath)
+	if err == nil {
+		t.Fatal("expected ReadXML to fail for invalid XML")
+	}
+}
+
+func TestReadXMLInvalidEnclosureLength(t *testing.T) {
+	feedPath := writeFeedFixture(t, sampleFeedXML(`
+    <item>
+      <title>Broken episode</title>
+      <guid>https://podcast.example.com/episodes/broken.mp3</guid>
+      <enclosure url="https://podcast.example.com/episodes/broken.mp3" length="not-a-number" type="audio/mpeg"/>
+    </item>`))
+
+	_, err := ReadXML(&Config{PubDate: time.Now()}, feedPath)
+	if err == nil {
+		t.Fatal("expected ReadXML to fail for a non-integer enclosure length")
+	}
+}
+
+func TestReadXMLFeedWithoutITunesOwner(t *testing.T) {
+	feedPath := writeFeedFixture(t, `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Example Podcast</title>
+    <link>https://podcast.example.com</link>
+    <description>Example feed</description>
+  </channel>
+</rss>`)
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected the current ReadXML implementation to panic when the feed has no iTunes owner")
+		}
+	}()
+
+	_, _ = ReadXML(&Config{PubDate: time.Now()}, feedPath)
+}
+
+func TestUpsertEpisodeAppendsNewGUID(t *testing.T) {
+	originalGetEpisodeLength := GetEpisodeLength
+	GetEpisodeLength = MockGetEpisodeLength(1900000, nil)
+	t.Cleanup(func() {
+		GetEpisodeLength = originalGetEpisodeLength
+	})
+
+	feedPath := writeFeedFixture(t, sampleFeedXML(`
+    <item>
+      <title>Earlier episode</title>
+      <guid>https://podcast.example.com/episodes/108.mp3</guid>
+      <description>Keep this one</description>
+      <pubDate>Thu, 10 Dec 2026 08:35:50 +0000</pubDate>
+      <enclosure url="https://podcast.example.com/episodes/108.mp3" length="10" type="audio/mpeg"/>
+    </item>`))
+
+	cfg := &Config{
+		EpisodeURL: "https://podcast.example.com/episodes/109.mp3",
+		Title:      "EDyO 109 - New episode",
+		Summary:    "New episode notes",
+		PubDate:    time.Date(2026, 12, 17, 9, 37, 50, 0, time.UTC),
+	}
+	feed, err := ReadXML(cfg, feedPath)
+	if err != nil {
+		t.Fatalf("read feed: %v", err)
+	}
+	if err := UpsertEpisode(cfg, feed); err != nil {
+		t.Fatalf("upsert episode: %v", err)
+	}
+
+	if len(feed.Items) != 2 {
+		t.Fatalf("feed item count = %d, want 2", len(feed.Items))
+	}
+	if feed.Items[0].GUID != "https://podcast.example.com/episodes/108.mp3" {
+		t.Errorf("first GUID = %q, want the existing episode", feed.Items[0].GUID)
+	}
+	if feed.Items[1].GUID != cfg.EpisodeURL {
+		t.Errorf("second GUID = %q, want %q", feed.Items[1].GUID, cfg.EpisodeURL)
+	}
+	if feed.Items[1].Title != cfg.Title {
+		t.Errorf("new title = %q, want %q", feed.Items[1].Title, cfg.Title)
+	}
+}
+
+func TestUpsertEpisodeLengthLookupError(t *testing.T) {
+	originalGetEpisodeLength := GetEpisodeLength
+	GetEpisodeLength = MockGetEpisodeLength(0, errors.New("length lookup failed"))
+	t.Cleanup(func() {
+		GetEpisodeLength = originalGetEpisodeLength
+	})
+
+	err := UpsertEpisode(&Config{EpisodeURL: "https://podcast.example.com/episodes/109.mp3"}, &podcast.Podcast{})
+	if err == nil {
+		t.Fatal("expected UpsertEpisode to fail when length lookup fails")
+	}
+}
+
+func TestCreateFeedItemLengthLookupError(t *testing.T) {
+	originalGetEpisodeLength := GetEpisodeLength
+	GetEpisodeLength = MockGetEpisodeLength(0, errors.New("length lookup failed"))
+	t.Cleanup(func() {
+		GetEpisodeLength = originalGetEpisodeLength
+	})
+
+	_, err := CreateFeedItem(&Config{EpisodeURL: "https://podcast.example.com/episodes/109.mp3"})
+	if err == nil {
+		t.Fatal("expected CreateFeedItem to fail when length lookup fails")
+	}
+}
+
+func TestWriteXMLIncludesUpdatedEpisode(t *testing.T) {
+	originalGetEpisodeLength := GetEpisodeLength
+	GetEpisodeLength = MockGetEpisodeLength(1900000, nil)
+	t.Cleanup(func() {
+		GetEpisodeLength = originalGetEpisodeLength
+	})
+
+	feedPath := writeFeedFixture(t, sampleFeedXML(`
+    <item>
+      <title>Earlier episode</title>
+      <guid>https://podcast.example.com/episodes/108.mp3</guid>
+      <description>Keep this one</description>
+      <pubDate>Thu, 10 Dec 2026 08:35:50 +0000</pubDate>
+      <enclosure url="https://podcast.example.com/episodes/108.mp3" length="10" type="audio/mpeg"/>
+    </item>`))
+
+	cfg := &Config{
+		EpisodeURL: "https://podcast.example.com/episodes/109.mp3",
+		Title:      "EDyO 109 - New episode",
+		Summary:    "New episode notes",
+		PubDate:    time.Date(2026, 12, 17, 9, 37, 50, 0, time.UTC),
+	}
+	feed, err := ReadXML(cfg, feedPath)
+	if err != nil {
+		t.Fatalf("read feed: %v", err)
+	}
+	if err := UpsertEpisode(cfg, feed); err != nil {
+		t.Fatalf("upsert episode: %v", err)
+	}
+
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	originalStdout := os.Stdout
+	os.Stdout = writer
+	WriteXML(feed)
+	writer.Close()
+	os.Stdout = originalStdout
+
+	output, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("read WriteXML output: %v", err)
+	}
+	xmlOutput := string(output)
+	if !strings.Contains(xmlOutput, cfg.Title) {
+		t.Errorf("WriteXML output does not contain title %q:\n%s", cfg.Title, xmlOutput)
+	}
+	if !strings.Contains(xmlOutput, cfg.EpisodeURL) {
+		t.Errorf("WriteXML output does not contain episode URL %q:\n%s", cfg.EpisodeURL, xmlOutput)
+	}
+	if !strings.Contains(xmlOutput, "Earlier episode") {
+		t.Errorf("WriteXML output dropped the existing episode:\n%s", xmlOutput)
 	}
 }
