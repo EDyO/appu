@@ -50,3 +50,59 @@ def test_upload_file(
             'ContentType': 'audio/mpeg',
         }
     assert result == expected_result
+
+
+def test_upload_file_defaults_object_name_to_file_name():
+    s3_client = MockS3Client()
+
+    result = upload_file("podcast/episode.mp3", "existing-bucket", s3_client=s3_client)
+
+    assert result is True
+    assert s3_client.upload_calls[0]["object_name"] == "podcast/episode.mp3"
+    assert s3_client.upload_calls[0]["ExtraArgs"] == {
+        "ContentType": "audio/mpeg",
+    }
+
+
+def test_upload_file_creates_default_client(monkeypatch):
+    s3_client = MockS3Client()
+    monkeypatch.setattr("publish.boto3.client", lambda service: s3_client)
+
+    result = upload_file("podcast/episode.mp3", "existing-bucket")
+
+    assert result is True
+    assert s3_client.upload_calls[0]["file_name"] == "podcast/episode.mp3"
+    assert s3_client.upload_calls[0]["bucket"] == "existing-bucket"
+    assert s3_client.upload_calls[0]["ExtraArgs"] == {
+        "ContentType": "audio/mpeg",
+    }
+
+
+def test_upload_file_omits_extra_args_for_non_mp3():
+    s3_client = MockS3Client()
+
+    result = upload_file(
+        "feed.xml",
+        "existing-bucket",
+        "feed.xml",
+        s3_client,
+    )
+
+    assert result is True
+    assert s3_client.upload_calls[0]["ExtraArgs"] is None
+
+
+def test_upload_file_sets_mp3_content_type_from_object_name():
+    s3_client = MockS3Client()
+
+    result = upload_file(
+        "podcast/episode.bin",
+        "existing-bucket",
+        "podcast/episode.mp3",
+        s3_client,
+    )
+
+    assert result is True
+    assert s3_client.upload_calls[0]["ExtraArgs"] == {
+        "ContentType": "audio/mpeg",
+    }
