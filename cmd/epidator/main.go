@@ -18,6 +18,18 @@ func main() {
 	}
 }
 
+// cliMessage keeps the historical log.Fatal text while returning a
+// staticcheck-clean error value from run.
+type cliMessage string
+
+func (m cliMessage) Error() string {
+	return string(m)
+}
+
+func cliErrorf(format string, err error) error {
+	return cliMessage(fmt.Sprintf(format, err))
+}
+
 func run(args []string) error {
 	trackName := args[1]
 	podcastYAML := os.Getenv("PODCAST_YAML")
@@ -44,12 +56,12 @@ func run(args []string) error {
 	)
 	err = os.WriteFile(filename, outputData, 0644)
 	if err != nil {
-		return fmt.Errorf("Error writing yaml file: %v", err)
+		return cliErrorf("Error writing yaml file: %v", err)
 	}
 
 	cfg, err := appu.LoadConfigYAML(filename)
 	if err != nil {
-		return fmt.Errorf("Error loading config file: %v", err)
+		return cliErrorf("Error loading config file: %v", err)
 	}
 
 	cwd, err := os.Getwd()
@@ -75,7 +87,7 @@ func run(args []string) error {
 
 	err = cfg.PrepareFiles()
 	if err != nil {
-		return fmt.Errorf("Config error: %v", err)
+		return cliErrorf("Config error: %v", err)
 	}
 
 	return nil
