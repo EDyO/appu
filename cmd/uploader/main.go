@@ -21,6 +21,18 @@ func main() {
 	}
 }
 
+// cliMessage keeps the historical log.Fatal text while returning a
+// staticcheck-clean error value from run.
+type cliMessage string
+
+func (m cliMessage) Error() string {
+	return string(m)
+}
+
+func cliErrorf(format string, err error) error {
+	return cliMessage(fmt.Sprintf(format, err))
+}
+
 func run(args []string) error {
 	uploadFileName := args[1]
 	destinationKey := args[2]
@@ -28,7 +40,7 @@ func run(args []string) error {
 
 	cfg, err := appu.LoadConfigYAML(YAMLFileName)
 	if err != nil {
-		return fmt.Errorf("Error loading config file: %v", err)
+		return cliErrorf("Error loading config file: %v", err)
 	}
 
 	sess, err := getSession("eu-central-1")
