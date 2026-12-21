@@ -167,7 +167,7 @@ cd appu
 python -m pytest tests/
 ```
 
-CI also measures coverage for `audio`, `cli`, `publish`, and `appu`, then uploads that report to Coveralls together with the Go coverage.
+CI also measures coverage for `audio`, `cli`, `publish`, and `appu`, then uploads that report to Coveralls together with the Go coverage. The workflow fails if Python, Go, or combined coverage drops below the recorded baseline.
 
 ### 📦 Project Structure
 
