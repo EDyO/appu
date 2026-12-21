@@ -9,28 +9,41 @@ import (
 	"github.com/EDyO/appu/pkg/aws"
 )
 
+var (
+	getSession         = aws.GetSession
+	uploadFile         = aws.UploadFile
+	createInvalidation = aws.CreateInvalidationRequest
+)
+
 func main() {
-	uploadFileName := os.Args[1]
-	destinationKey := os.Args[2]
-	YAMLFileName := os.Args[3]
+	if err := run(os.Args); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(args []string) error {
+	uploadFileName := args[1]
+	destinationKey := args[2]
+	YAMLFileName := args[3]
 
 	cfg, err := appu.LoadConfigYAML(YAMLFileName)
 	if err != nil {
-		log.Fatalf("Error loading config file: %v", err)
+		return fmt.Errorf("Error loading config file: %v", err)
 	}
 
-	session, err := aws.GetSession("eu-central-1")
+	sess, err := getSession("eu-central-1")
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
-	if err = aws.UploadFile(session, uploadFileName, cfg.Bucket, destinationKey); err != nil {
-		log.Fatal(err)
+	if err = uploadFile(sess, uploadFileName, cfg.Bucket, destinationKey); err != nil {
+		return err
 	}
 
 	pattern := fmt.Sprintf("/%s", destinationKey)
-	if err := aws.CreateInvalidationRequest(session, cfg.DistributionID, pattern); err != nil {
-		log.Fatal(err)
-		return
+	if err := createInvalidation(sess, cfg.DistributionID, pattern); err != nil {
+		return err
 	}
+
+	return nil
 }

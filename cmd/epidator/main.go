@@ -13,7 +13,13 @@ import (
 func main() {
 	log.SetFlags(0)
 
-	trackName := os.Args[1]
+	if err := run(os.Args); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(args []string) error {
+	trackName := args[1]
 	podcastYAML := os.Getenv("PODCAST_YAML")
 	if podcastYAML == "" {
 		podcastYAML = "podcast.yaml"
@@ -24,12 +30,12 @@ func main() {
 		podcastYAML,
 	)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	outputData, err := yaml.Marshal(details)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	filename := fmt.Sprintf(
@@ -38,17 +44,17 @@ func main() {
 	)
 	err = os.WriteFile(filename, outputData, 0644)
 	if err != nil {
-		log.Fatalf("Error writing yaml file: %v", err)
+		return fmt.Errorf("Error writing yaml file: %v", err)
 	}
 
 	cfg, err := appu.LoadConfigYAML(filename)
 	if err != nil {
-		log.Fatalf("Error loading config file: %v", err)
+		return fmt.Errorf("Error loading config file: %v", err)
 	}
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	volumes := map[string]string{
@@ -59,17 +65,18 @@ func main() {
 	}
 
 	if err := os.Mkdir(fmt.Sprintf("%s/data", cwd), 0755); err != nil {
-		log.Fatal(err)
+		return err
 	}
 	for directory := range volumes {
 		if err := os.Mkdir(directory, 0755); err != nil {
-			log.Fatal(err)
+			return err
 		}
 	}
 
 	err = cfg.PrepareFiles()
 	if err != nil {
-		log.Fatalf("Config error: %v", err)
+		return fmt.Errorf("Config error: %v", err)
 	}
 
+	return nil
 }
