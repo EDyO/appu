@@ -1,9 +1,14 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/EDyO/appu/pkg/appu"
@@ -101,5 +106,269 @@ func TestUploaderSuccessUsesCurrentUploadAndInvalidationFields(t *testing.T) {
 	}
 	if gotPattern != "/feed.xml" {
 		t.Errorf("invalidation path = %q, want /feed.xml", gotPattern)
+	}
+}
+
+var (
+	uploaderBinaryOnce sync.Once
+	uploaderBinaryPath string
+	uploaderBinaryErr  error
+	uploaderBinaryLog  string
+)
+
+func buildUploaderBinary(t *testing.T) string {
+	t.Helper()
+	uploaderBinaryOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "uploader-bin-")
+		if err != nil {
+			uploaderBinaryErr = err
+			return
+		}
+		uploaderBinaryPath = filepath.Join(dir, "uploader")
+		cmd := exec.Command("go", "build", "-o", uploaderBinaryPath, ".")
+		output, err := cmd.CombinedOutput()
+		uploaderBinaryLog = string(output)
+		uploaderBinaryErr = err
+	})
+	if uploaderBinaryErr != nil {
+		t.Fatalf("go build uploader: %v\n%s", uploaderBinaryErr, uploaderBinaryLog)
+	}
+	return uploaderBinaryPath
+}
+
+type awsStubCapture struct {
+	mu                 sync.Mutex
+	s3Method           string
+	s3Path             string
+	s3Body             []byte
+	cloudFrontMethod   string
+	cloudFrontPath     string
+	cloudFrontBody     string
+	unexpectedRequests []string
+}
+
+func startAWSStub(t *testing.T) (*httptest.Server, *awsStubCapture) {
+	t.Helper()
+	capture := &awsStubCapture{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read stub request body: %v", err)
+		}
+
+		capture.mu.Lock()
+		defer capture.mu.Unlock()
+
+		switch {
+		case r.Method == http.MethodPut:
+			capture.s3Method = r.Method
+			capture.s3Path = r.URL.Path
+			capture.s3Body = append([]byte(nil), body...)
+			w.Header().Set("ETag", `"stub-etag"`)
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/invalidation"):
+			capture.cloudFrontMethod = r.Method
+			capture.cloudFrontPath = r.URL.Path
+			capture.cloudFrontBody = string(body)
+			w.Header().Set("Content-Type", "text/xml")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`<?xml version="1.0"?>
+<Invalidation>
+  <Id>ISTUB</Id>
+  <Status>InProgress</Status>
+  <CreateTime>2026-12-21T05:26:27.000Z</CreateTime>
+  <InvalidationBatch>
+    <Paths>
+      <Quantity>1</Quantity>
+      <Items><Path>/feed.xml</Path></Items>
+    </Paths>
+    <CallerReference>appu-stub</CallerReference>
+  </InvalidationBatch>
+</Invalidation>`))
+		default:
+			capture.unexpectedRequests = append(
+				capture.unexpectedRequests,
+				r.Method+" "+r.URL.Path,
+			)
+			http.Error(w, "unexpected stub request", http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server, capture
+}
+
+func writeUploaderFixtures(t *testing.T, workDir, feedBody string) {
+	t.Helper()
+	cfg := appu.Config{
+		Bucket:         "mypodcast-episodes",
+		DistributionID: "EDIST123",
+	}
+	configYAML, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal episode YAML: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "mypodcast-XX.yaml"), configYAML, 0o644); err != nil {
+		t.Fatalf("write episode YAML: %v", err)
+	}
+	if feedBody == "" {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "new_feed.xml"), []byte(feedBody), 0o644); err != nil {
+		t.Fatalf("write feed file: %v", err)
+	}
+}
+
+func skipInheritedEnv(item string) bool {
+	for _, prefix := range []string{
+		"AWS_ENDPOINT_URL=",
+		"AWS_ACCESS_KEY_ID=",
+		"AWS_SECRET_ACCESS_KEY=",
+		"AWS_SESSION_TOKEN=",
+		"AWS_PROFILE=",
+		"AWS_SHARED_CREDENTIALS_FILE=",
+		"AWS_CONFIG_FILE=",
+		"HTTP_PROXY=",
+		"HTTPS_PROXY=",
+		"http_proxy=",
+		"https_proxy=",
+		"NO_PROXY=",
+		"no_proxy=",
+	} {
+		if strings.HasPrefix(item, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func uploaderEnv(endpoint string) []string {
+	env := []string{}
+	for _, item := range os.Environ() {
+		if skipInheritedEnv(item) {
+			continue
+		}
+		env = append(env, item)
+	}
+	env = append(env,
+		"AWS_ACCESS_KEY_ID=testing",
+		"AWS_SECRET_ACCESS_KEY=testing",
+		"AWS_EC2_METADATA_DISABLED=true",
+		"AWS_REGION=eu-central-1",
+		"HTTP_PROXY=http://127.0.0.1:1",
+		"HTTPS_PROXY=http://127.0.0.1:1",
+		"http_proxy=http://127.0.0.1:1",
+		"https_proxy=http://127.0.0.1:1",
+		"NO_PROXY=127.0.0.1,localhost",
+		"no_proxy=127.0.0.1,localhost",
+	)
+	if endpoint != "" {
+		env = append(env, "AWS_ENDPOINT_URL="+endpoint)
+	}
+	return env
+}
+
+func runUploaderBinary(t *testing.T, bin, workDir string, env []string) (string, error) {
+	t.Helper()
+	cmd := exec.Command(bin, "new_feed.xml", "feed.xml", "mypodcast-XX.yaml")
+	cmd.Dir = workDir
+	cmd.Env = env
+	output, err := cmd.CombinedOutput()
+	return string(output), err
+}
+
+func TestUploaderBinaryUploadsFeedAndInvalidatesAgainstLocalStub(t *testing.T) {
+	bin := buildUploaderBinary(t)
+	server, capture := startAWSStub(t)
+	workDir := t.TempDir()
+	feedBody := "<rss><channel><title>My Podcast</title></channel></rss>"
+	writeUploaderFixtures(t, workDir, feedBody)
+
+	output, err := runUploaderBinary(t, bin, workDir, uploaderEnv(server.URL))
+	if err != nil {
+		t.Fatalf("documented uploader command: %v\n%s", err, output)
+	}
+
+	capture.mu.Lock()
+	defer capture.mu.Unlock()
+
+	if len(capture.unexpectedRequests) != 0 {
+		t.Errorf("unexpected stub requests: %v", capture.unexpectedRequests)
+	}
+	if capture.s3Method != http.MethodPut {
+		t.Errorf("S3 method = %q, want PUT", capture.s3Method)
+	}
+	if capture.s3Path != "/mypodcast-episodes/feed.xml" {
+		t.Errorf("S3 path = %q, want bucket mypodcast-episodes and key feed.xml", capture.s3Path)
+	}
+	if string(capture.s3Body) != feedBody {
+		t.Errorf("S3 body = %q, want %q", capture.s3Body, feedBody)
+	}
+	if capture.cloudFrontMethod != http.MethodPost {
+		t.Errorf("CloudFront method = %q, want POST", capture.cloudFrontMethod)
+	}
+	if capture.cloudFrontPath != "/2020-05-31/distribution/EDIST123/invalidation" {
+		t.Errorf("CloudFront path = %q, want distribution ID EDIST123", capture.cloudFrontPath)
+	}
+	if !strings.Contains(capture.cloudFrontBody, "<Path>/feed.xml</Path>") {
+		t.Errorf("invalidation body does not contain path /feed.xml:\n%s", capture.cloudFrontBody)
+	}
+}
+
+func TestUploaderBinaryMissingFeedFile(t *testing.T) {
+	bin := buildUploaderBinary(t)
+	server, capture := startAWSStub(t)
+	workDir := t.TempDir()
+	writeUploaderFixtures(t, workDir, "")
+
+	output, err := runUploaderBinary(t, bin, workDir, uploaderEnv(server.URL))
+	if err == nil {
+		t.Fatalf("expected uploader to fail for a missing feed file\n%s", output)
+	}
+
+	capture.mu.Lock()
+	defer capture.mu.Unlock()
+	if capture.s3Path != "" || capture.cloudFrontPath != "" {
+		t.Errorf("stub received requests for a missing feed file: s3=%q cloudfront=%q", capture.s3Path, capture.cloudFrontPath)
+	}
+}
+
+func TestUploaderBinaryMissingEpisodeYAML(t *testing.T) {
+	bin := buildUploaderBinary(t)
+	server, capture := startAWSStub(t)
+	workDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workDir, "new_feed.xml"), []byte("<rss></rss>"), 0o644); err != nil {
+		t.Fatalf("write feed file: %v", err)
+	}
+
+	output, err := runUploaderBinary(t, bin, workDir, uploaderEnv(server.URL))
+	if err == nil {
+		t.Fatalf("expected uploader to fail for a missing episode YAML\n%s", output)
+	}
+	if !strings.Contains(output, "Error loading config file:") {
+		t.Errorf("output = %q, want config load failure", output)
+	}
+
+	capture.mu.Lock()
+	defer capture.mu.Unlock()
+	if capture.s3Path != "" || capture.cloudFrontPath != "" {
+		t.Errorf("stub received requests for a missing episode YAML: s3=%q cloudfront=%q", capture.s3Path, capture.cloudFrontPath)
+	}
+}
+
+func TestUploaderBinaryUnsetOverrideKeepsDefaultAWSSession(t *testing.T) {
+	bin := buildUploaderBinary(t)
+	_, capture := startAWSStub(t)
+	workDir := t.TempDir()
+	writeUploaderFixtures(t, workDir, "")
+
+	output, err := runUploaderBinary(t, bin, workDir, uploaderEnv(""))
+	if err == nil {
+		t.Fatalf("expected uploader to fail for a missing feed file without the endpoint override\n%s", output)
+	}
+
+	capture.mu.Lock()
+	defer capture.mu.Unlock()
+	if capture.s3Path != "" || capture.cloudFrontPath != "" {
+		t.Errorf("unset AWS_ENDPOINT_URL still sent requests to the local stub: s3=%q cloudfront=%q", capture.s3Path, capture.cloudFrontPath)
 	}
 }
