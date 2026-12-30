@@ -167,6 +167,14 @@ cd appu
 python -m pytest tests/
 ```
 
+The documented Docker publisher command can be checked against a local S3 stub, without real AWS credentials:
+
+```bash
+python3 scripts/docker_publisher_test.py
+```
+
+That script builds `appu/.`, mounts the documented volumes, and uploads to a local bucket when `AWS_ENDPOINT_URL` points at the stub. Production uploads still use the default AWS endpoint when `AWS_ENDPOINT_URL` is unset.
+
 CI also measures coverage for `audio`, `cli`, `publish`, and `appu`, then uploads that report to Coveralls together with the Go coverage. The workflow fails if Python, Go, or combined coverage drops below the recorded baseline.
 
 ### 📦 Project Structure

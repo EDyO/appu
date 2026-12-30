@@ -1,3 +1,4 @@
+import boto3
 import pytest
 from botocore.exceptions import ClientError
 
@@ -106,3 +107,26 @@ def test_upload_file_sets_mp3_content_type_from_object_name():
     assert s3_client.upload_calls[0]["ExtraArgs"] == {
         "ContentType": "audio/mpeg",
     }
+
+
+def test_default_s3_client_keeps_aws_endpoint_when_unset(monkeypatch):
+    monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
+    monkeypatch.delenv("AWS_ENDPOINT_URL_S3", raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+    client = boto3.client("s3", region_name="eu-central-1")
+
+    assert "amazonaws.com" in client.meta.endpoint_url
+
+
+def test_s3_client_honors_aws_endpoint_url(monkeypatch):
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://127.0.0.1:19000")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+    client = boto3.client("s3", region_name="eu-central-1")
+
+    assert client.meta.endpoint_url == "http://127.0.0.1:19000"
