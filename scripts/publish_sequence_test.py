@@ -11,6 +11,7 @@ public network out of the run.
 from __future__ import annotations
 
 import base64
+import json
 import os
 import shutil
 import socket
@@ -108,13 +109,43 @@ class FixtureHTTPServer:
 class LocalAWSStub:
     """Path-style S3 stub plus CloudFront CreateInvalidation."""
 
-    def __init__(self):
+    def __init__(self, persist_dir=None):
         self.objects = {}
         self.invalidations = []
         self.unexpected = []
+        self.persist_dir = Path(persist_dir) if persist_dir is not None else None
         self._lock = threading.Lock()
         self._server = None
         self._thread = None
+        if self.persist_dir is not None:
+            self.persist_dir.mkdir(parents=True, exist_ok=True)
+            self._write_persist_state()
+
+    def _write_persist_state(self):
+        if self.persist_dir is None:
+            return
+        objects_dir = self.persist_dir / "objects"
+        objects_dir.mkdir(parents=True, exist_ok=True)
+        index = []
+        for (bucket, key), stored in sorted(self.objects.items()):
+            object_dir = objects_dir / bucket
+            object_path = object_dir / key
+            object_path.parent.mkdir(parents=True, exist_ok=True)
+            object_path.write_bytes(stored["body"])
+            meta_path = Path(str(object_path) + ".meta.json")
+            meta_path.write_text(
+                json.dumps({"content_type": stored["content_type"]}) + "\n"
+            )
+            index.append({"bucket": bucket, "key": key})
+        (self.persist_dir / "index.json").write_text(
+            json.dumps({"objects": index}) + "\n"
+        )
+        (self.persist_dir / "invalidations.json").write_text(
+            json.dumps(self.invalidations) + "\n"
+        )
+        (self.persist_dir / "unexpected.json").write_text(
+            json.dumps(self.unexpected) + "\n"
+        )
 
     def start(self):
         stub = self
@@ -144,6 +175,7 @@ class LocalAWSStub:
                         "body": body,
                         "content_type": self.headers.get("Content-Type", ""),
                     }
+                    stub._write_persist_state()
                 self.send_response(200)
                 self.send_header("ETag", '"local-stub"')
                 self.end_headers()
@@ -183,11 +215,13 @@ class LocalAWSStub:
                 if "/invalidation" not in path:
                     with stub._lock:
                         stub.unexpected.append("POST {}".format(path))
+                        stub._write_persist_state()
                     self.send_response(400)
                     self.end_headers()
                     return
                 with stub._lock:
                     stub.invalidations.append({"path": path, "body": body.decode("utf-8")})
+                    stub._write_persist_state()
                 self.send_response(201)
                 self.send_header("Content-Type", "text/xml")
                 self.end_headers()

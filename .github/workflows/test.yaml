@@ -123,6 +123,48 @@ jobs:
           fi
       - name: Run documented publish sequence against local fixtures
         run: python3 scripts/publish_sequence_test.py
+  publish-action:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v2
+      - name: Install Go
+        uses: actions/setup-go@v2
+        with:
+          go-version: "^1.16"
+      - name: Map host.docker.internal on the runner
+        run: |
+          if ! getent hosts host.docker.internal >/dev/null; then
+            echo "127.0.0.1 host.docker.internal" | sudo tee -a /etc/hosts
+          fi
+      - name: Prepare local fixtures and stubs
+        run: |
+          STATE_DIR="${RUNNER_TEMP}/publish-action"
+          mkdir -p "${STATE_DIR}"
+          # Keep the stubs alive after this step. Redirect stdio so the
+          # runner does not wait for the background prepare process.
+          nohup python3 scripts/publish_action_test.py prepare --state-dir "${STATE_DIR}" \
+            >"${STATE_DIR}/prepare.log" 2>&1 &
+          echo $! > "${STATE_DIR}/prepare.pid"
+          python3 scripts/publish_action_test.py wait --state-dir "${STATE_DIR}"
+          python3 scripts/publish_action_test.py export-env --state-dir "${STATE_DIR}"
+      - name: Publish episode with the local Action
+        uses: ./.github/actions/publish-episode
+        with:
+          episode: ${{ env.PUBLISH_ACTION_EPISODE }}
+          feed: ${{ env.PUBLISH_ACTION_FEED }}
+          feed-url: ${{ env.PUBLISH_ACTION_FEED_URL }}
+          podcast-yaml: ${{ env.PUBLISH_ACTION_PODCAST_YAML }}
+          drive-credentials: ${{ env.PUBLISH_ACTION_DRIVE_CREDENTIALS }}
+          aws-credentials: ${{ env.PUBLISH_ACTION_AWS_CREDENTIALS }}
+          appu-version: local
+          working-directory: ${{ env.PUBLISH_ACTION_WORKING_DIRECTORY }}
+      - name: Assert publish Action outputs
+        if: always()
+        run: python3 scripts/publish_action_test.py assert --state-dir "${RUNNER_TEMP}/publish-action"
+      - name: Stop local stubs
+        if: always()
+        run: python3 scripts/publish_action_test.py stop --state-dir "${RUNNER_TEMP}/publish-action"
   check-formatting:
     runs-on: ubuntu-latest
     steps:
