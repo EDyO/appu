@@ -1,0 +1,12 @@
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  docker-publisher:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v2
+      - name: Test documented Docker publisher against a local S3 stub
+        run: python3 scripts/docker_publisher_test.py
