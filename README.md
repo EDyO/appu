@@ -88,6 +88,40 @@ First argument is the name of the XML file with the new episode entry. The secon
 
 For local testing without AWS, set `AWS_ENDPOINT_URL` to a stub that accepts S3 uploads and CloudFront invalidations. Leave `AWS_ENDPOINT_URL` unset for the production AWS session.
 
+### Publish episode GitHub Action
+
+The same sequence is available as a composite Action at `.github/actions/publish-episode`. Callers keep checkout, secrets, and downloads of their own configs and master. The Action fetches or builds the appu artifacts and runs the documented commands.
+
+Until the next appu release, pin a commit SHA or branch, or call the checked-out Action. A version pin such as `EDyO/appu/.github/actions/publish-episode@v0.0.8` waits for a later appu release. `v0.0.7` does not contain this Action, `SCRIPT_HTML`, or `AWS_ENDPOINT_URL`.
+
+```yaml
+- uses: EDyO/appu/.github/actions/publish-episode@<ref>
+  with:
+    episode: mypodcast-XX
+    feed: feed.xml
+    feed-url: http://my.podcast.com/podcast/feed.xml
+    podcast-yaml: /path/to/your/podcast.yaml
+    drive-credentials: /path/to/your/drive_credentials.json
+    aws-credentials: /path/to/your/.aws/credentials
+    appu-version: v0.0.7
+    working-directory: .
+```
+
+| Input | Purpose |
+| --- | --- |
+| `episode` | Episode id. The Action runs `./epidator <episode>.master.mp3` and later reads `<episode>.yaml`. |
+| `feed` | Feed object key passed to `uploader`. |
+| `feed-url` | Feed URL passed to `feedupdater`. |
+| `podcast-yaml` | Path exported as `PODCAST_YAML`. |
+| `drive-credentials` | Path exported as `DRIVE_CREDENTIALS_FILE`. Unused when `SCRIPT_HTML` is set. |
+| `aws-credentials` | Host path mounted at `/home/appu/.aws/credentials`. |
+| `appu-version` | Release tag such as `v0.0.7`, also used as the `ghcr.io/edyo/appu` image tag. The special value `local` builds the three commands and the image from the Action source. |
+| `working-directory` | Directory that already contains `<episode>.master.mp3`. Default `.`. |
+
+`SCRIPT_HTML` and `AWS_ENDPOINT_URL` stay environment variables. When a job sets them, the Action uses those values. When they are unset, Drive and real AWS stay on the production path. Host `uploader` AWS auth stays the caller's environment.
+
+CI checks the Action with `appu-version: local` against the same local fixtures as the documented publish sequence. That job does not talk to real Drive, S3, CloudFront, or a production episode.
+
 ### Other operations
 
 #### Extract audio from video

@@ -1,0 +1,44 @@
+name: Publish episode
+description: Run the documented appu episode publish sequence.
+inputs:
+  episode:
+    description: Episode id. The Action runs ./epidator <episode>.master.mp3 and later reads <episode>.yaml.
+    required: true
+  feed:
+    description: Feed object key passed to uploader.
+    required: true
+  feed-url:
+    description: Feed URL passed to feedupdater.
+    required: true
+  podcast-yaml:
+    description: Path exported as PODCAST_YAML.
+    required: true
+  drive-credentials:
+    description: Path exported as DRIVE_CREDENTIALS_FILE. Unused when SCRIPT_HTML is set.
+    required: true
+  aws-credentials:
+    description: Host path mounted at /home/appu/.aws/credentials.
+    required: true
+  appu-version:
+    description: Release tag such as v0.0.7, also used as the ghcr.io/edyo/appu image tag. Use local to build from the checked-out Action source.
+    required: true
+  working-directory:
+    description: Directory that already contains <episode>.master.mp3.
+    required: false
+    default: "."
+runs:
+  using: composite
+  steps:
+    - name: Publish episode
+      shell: bash
+      env:
+        GITHUB_ACTION_PATH: ${{ github.action_path }}
+        INPUT_EPISODE: ${{ inputs.episode }}
+        INPUT_FEED: ${{ inputs.feed }}
+        INPUT_FEED_URL: ${{ inputs.feed-url }}
+        INPUT_PODCAST_YAML: ${{ inputs.podcast-yaml }}
+        INPUT_DRIVE_CREDENTIALS: ${{ inputs.drive-credentials }}
+        INPUT_AWS_CREDENTIALS: ${{ inputs.aws-credentials }}
+        INPUT_APPU_VERSION: ${{ inputs.appu-version }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      run: bash "${GITHUB_ACTION_PATH}/publish.sh"
