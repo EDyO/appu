@@ -128,12 +128,10 @@ def write_github_env(state):
         "AWS_EC2_METADATA_DISABLED",
         "AWS_DEFAULT_REGION",
         "AWS_REGION",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "http_proxy",
-        "https_proxy",
-        "NO_PROXY",
-        "no_proxy",
+        # Do not export the sequence-test HTTP(S) proxy sink. The Action
+        # still needs the public network to build local artifacts and the
+        # Docker image. SCRIPT_HTML and AWS_ENDPOINT_URL keep Drive and AWS
+        # on the local stubs.
         "PUBLISH_ACTION_EPISODE",
         "PUBLISH_ACTION_FEED",
         "PUBLISH_ACTION_FEED_URL",
