@@ -81,6 +81,8 @@ episode in place and also removes duplicate entries with that GUID.
 
 First argument is the name of the XML file with the new episode entry. The second argument is the bucket key to upload the file to. The Third argument is the episode configuration file.
 
+For local testing without AWS, set `AWS_ENDPOINT_URL` to a stub that accepts S3 uploads and CloudFront invalidations. Leave `AWS_ENDPOINT_URL` unset for the production AWS session.
+
 ### Other operations
 
 #### Extract audio from video

@@ -34,6 +34,7 @@ func TestGetSessionIgnoresRegionArgument(t *testing.T) {
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 	t.Setenv("AWS_ACCESS_KEY_ID", "testing")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "testing")
+	t.Setenv("AWS_ENDPOINT_URL", "")
 
 	sess, err := GetSession("us-west-2")
 	if err != nil {
@@ -44,6 +45,69 @@ func TestGetSessionIgnoresRegionArgument(t *testing.T) {
 	}
 	if got := aws.StringValue(sess.Config.Region); got != "eu-central-1" {
 		t.Errorf("session region = %q, want eu-central-1 even when the argument is us-west-2", got)
+	}
+}
+
+func TestGetSessionUsesDefaultAWSWhenOverrideUnset(t *testing.T) {
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Setenv("AWS_ACCESS_KEY_ID", "testing")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "testing")
+	t.Setenv("AWS_ENDPOINT_URL", "")
+
+	sess, err := GetSession("eu-central-1")
+	if err != nil {
+		t.Fatalf("GetSession: %v", err)
+	}
+	if sess == nil {
+		t.Fatal("expected GetSession to return a session")
+	}
+	if got := aws.StringValue(sess.Config.Endpoint); got != "" {
+		t.Errorf("session endpoint = %q, want the default AWS endpoint when AWS_ENDPOINT_URL is unset", got)
+	}
+	if aws.BoolValue(sess.Config.DisableSSL) {
+		t.Error("DisableSSL = true, want the default AWS session to keep SSL enabled")
+	}
+	if aws.BoolValue(sess.Config.S3ForcePathStyle) {
+		t.Error("S3ForcePathStyle = true, want the default AWS session to keep virtual-hosted-style addressing")
+	}
+}
+
+func TestGetSessionUsesAWSEndpointURLWhenSet(t *testing.T) {
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Setenv("AWS_ACCESS_KEY_ID", "testing")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "testing")
+	t.Setenv("AWS_ENDPOINT_URL", "http://127.0.0.1:9")
+
+	sess, err := GetSession("eu-central-1")
+	if err != nil {
+		t.Fatalf("GetSession: %v", err)
+	}
+	if got := aws.StringValue(sess.Config.Endpoint); got != "http://127.0.0.1:9" {
+		t.Errorf("session endpoint = %q, want AWS_ENDPOINT_URL", got)
+	}
+	if !aws.BoolValue(sess.Config.DisableSSL) {
+		t.Error("DisableSSL = false, want SSL disabled for an http:// override")
+	}
+	if !aws.BoolValue(sess.Config.S3ForcePathStyle) {
+		t.Error("S3ForcePathStyle = false, want path-style addressing for a custom endpoint")
+	}
+}
+
+func TestGetSessionKeepsSSLForHTTPSEndpointOverride(t *testing.T) {
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Setenv("AWS_ACCESS_KEY_ID", "testing")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "testing")
+	t.Setenv("AWS_ENDPOINT_URL", "https://127.0.0.1:9")
+
+	sess, err := GetSession("eu-central-1")
+	if err != nil {
+		t.Fatalf("GetSession: %v", err)
+	}
+	if got := aws.StringValue(sess.Config.Endpoint); got != "https://127.0.0.1:9" {
+		t.Errorf("session endpoint = %q, want AWS_ENDPOINT_URL", got)
+	}
+	if aws.BoolValue(sess.Config.DisableSSL) {
+		t.Error("DisableSSL = true, want SSL kept for an https:// override")
 	}
 }
 
