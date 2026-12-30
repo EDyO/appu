@@ -316,12 +316,7 @@ func (p *Podcast) extractProperties() (err error) {
 	p.details["episodeURL"] = fmt.Sprintf(
 		"%s/%s",
 		p.PublishURL,
-		strings.Replace(
-			p.trackName,
-			".master",
-			"",
-			1,
-		),
+		publishedEpisodeName(p.trackName),
 	)
 	p.details["distributionID"] = p.DistributionID
 	err = p.extractPropertiesFromFeed()

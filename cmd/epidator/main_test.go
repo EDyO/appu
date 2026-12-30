@@ -15,6 +15,16 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
+func TestEpidatorUnsupportedMasterExtension(t *testing.T) {
+	err := run([]string{"epidator", "mypodcast-1.master.wav"})
+	if err == nil {
+		t.Fatal("expected epidator to reject an unsupported master extension")
+	}
+	if !strings.Contains(err.Error(), "accepted extensions: .mp3, .mp4, .m4a") {
+		t.Errorf("error = %q, want accepted extension list", err)
+	}
+}
+
 func TestEpidatorMissingArguments(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -206,7 +216,12 @@ func epidatorEnv(podcastYAML, scriptHTML string) []string {
 
 func runEpidatorBinary(t *testing.T, bin, workDir string, env []string) (string, error) {
 	t.Helper()
-	cmd := exec.Command(bin, "mypodcast-1.master.mp3")
+	return runEpidatorBinaryTrack(t, bin, workDir, env, "mypodcast-1.master.mp3")
+}
+
+func runEpidatorBinaryTrack(t *testing.T, bin, workDir string, env []string, trackName string) (string, error) {
+	t.Helper()
+	cmd := exec.Command(bin, trackName)
 	cmd.Dir = workDir
 	cmd.Env = env
 	output, err := cmd.CombinedOutput()
@@ -335,6 +350,53 @@ func TestEpidatorBinaryLocalScriptFixture(t *testing.T) {
 	assertEpisodeYAML(t, workDir, server.URL+"/media/cover.png")
 	assertGeneratedConfig(t, workDir)
 	assertGeneratedLayout(t, workDir)
+}
+
+func TestEpidatorBinaryMP4MasterPublishesMP3(t *testing.T) {
+	root := repoRoot(t)
+	bin := buildEpidatorBinary(t)
+	server := startLocalPodcastServer(t)
+	workDir := t.TempDir()
+	podcastYAML := writeLocalPodcastYAML(t, workDir, server.URL)
+	scriptHTML := filepath.Join(root, "test_data", "episode-script.html")
+
+	output, err := runEpidatorBinaryTrack(
+		t,
+		bin,
+		workDir,
+		epidatorEnv(podcastYAML, scriptHTML),
+		"mypodcast-1.master.mp4",
+	)
+	if err != nil {
+		t.Fatalf("epidator MP4 master: %v\n%s", err, output)
+	}
+
+	episodeYAML, err := os.ReadFile(filepath.Join(workDir, "mypodcast-1.yaml"))
+	if err != nil {
+		t.Fatalf("read episode YAML: %v", err)
+	}
+	var details map[string]interface{}
+	if err := yaml.Unmarshal(episodeYAML, &details); err != nil {
+		t.Fatalf("parse episode YAML: %v", err)
+	}
+	if details["master"] != "https://my.podcast.com/masters/mypodcast-1.master.mp4" {
+		t.Errorf("master = %#v, want the MP4 master URL", details["master"])
+	}
+	if details["episodeURL"] != "https://my.podcast.com/podcast/mypodcast-1.mp3" {
+		t.Errorf("episodeURL = %#v, want the published MP3 URL", details["episodeURL"])
+	}
+
+	configFile, err := os.ReadFile(filepath.Join(workDir, "data", "cfg", "config.cfg"))
+	if err != nil {
+		t.Fatalf("read generated config.cfg: %v", err)
+	}
+	configText := string(configFile)
+	if !strings.Contains(configText, "podcast_file   = https://my.podcast.com/masters/mypodcast-1.master.mp4") {
+		t.Errorf("config.cfg should keep the MP4 master URL:\n%s", configText)
+	}
+	if !strings.Contains(configText, "final_file     = podcast/mypodcast-1.mp3") {
+		t.Errorf("config.cfg should publish an MP3 final file:\n%s", configText)
+	}
 }
 
 func TestEpidatorBinaryMissingLocalScriptFixture(t *testing.T) {

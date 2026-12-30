@@ -101,6 +101,39 @@ func TestGetEpisodeDetails(t *testing.T) {
 			},
 		},
 		{
+			"mypodcast-1.master.mp4",
+			"Podcast 1",
+			"../../podcast.yaml.sample",
+			`<html><body>
+			<p><span style="font-size:24pt;">Podcast 1 - My Podcast</span></p>
+			<p><span><img src="https://my.podcast.com/images/image.png"/></span></p>
+			<p style="color:#666666;">In this episode I'll talk about my podcast.</p>
+			<ul>
+			  <li>One mentioned link - https://my.podcast.com/referrals</li>
+			</ul>
+			</html></body>`,
+			`<rss>
+			</rss>`,
+			map[string]interface{}{
+				"album":  "My Podcast",
+				"artist": "Me",
+				"cover":  "https://my.podcast.com/media/cover.png",
+				"image":  "https://my.podcast.com/images/image.png",
+				"intro":  "https://my.podcast.com/media/intro.mp3",
+				"links": []string{
+					"One mentioned link - https://my.podcast.com/referrals",
+				},
+				"master":         "https://my.podcast.com/masters/mypodcast-1.master.mp4",
+				"pubDate":        time.Now(),
+				"summary":        "In this episode I'll talk about my podcast.",
+				"title":          "Podcast 1 - My Podcast",
+				"trackNo":        1,
+				"bucket":         "mypodcast-episodes",
+				"episodeURL":     "https://my.podcast.com/podcast/mypodcast-1.mp3",
+				"distributionID": "XXXXXXXXX",
+			},
+		},
+		{
 			"mypodcast-collaboration1.master.mp3",
 			"Collaboration 1",
 			"../../podcast.yaml.sample",

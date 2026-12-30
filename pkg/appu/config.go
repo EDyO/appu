@@ -105,12 +105,20 @@ func (c *Config) createConfigFile(configFileName string) {
 }
 
 func (c *Config) episodeName() string {
-	return strings.Replace(
-		extractFileNameFromURL(c.Master),
-		".master",
-		"",
-		1,
-	)
+	return publishedEpisodeName(extractFileNameFromURL(c.Master))
+}
+
+// publishedEpisodeName turns a master track name into the published
+// episode filename. MP4 and M4A masters still publish as MP3.
+func publishedEpisodeName(trackName string) string {
+	name := strings.Replace(trackName, ".master", "", 1)
+	lower := strings.ToLower(name)
+	for _, extension := range []string{".mp4", ".m4a"} {
+		if strings.HasSuffix(lower, extension) {
+			return name[:len(name)-len(extension)] + ".mp3"
+		}
+	}
+	return name
 }
 
 func (c *Config) year() int {

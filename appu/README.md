@@ -26,6 +26,11 @@ You'll need:
 - 🌐 HTTPS URLs
 - ☁️ S3 URLs (requires AWS credentials)
 
+**Supported input formats:**
+- `.mp3`, `.mp4`, and `.m4a` for the master (`podcast_file`) and jingle (`song_file`)
+- MP4 files with a video track are decoded from the audio track
+- The edited episode is still exported as MP3
+
 Remote audio sources for the publisher, including master, intro, and jingle
 URLs, should use HTTPS.
 
@@ -99,8 +104,8 @@ Create a `config.cfg` file in INI format with the following sections:
 
 | Key | Description | Example |
 |-----|-------------|---------|
-| `podcast_file` | URL or path to master recording (HTTPS or S3) | `https://cdn.example.com/podcast.mp3` |
-| `song_file` | URL or path to jingles (first 1s = intro, last 4s = outro) | `files/intro.mp3` |
+| `podcast_file` | URL or path to master recording (HTTPS or S3; `.mp3`, `.mp4`, or `.m4a`) | `https://cdn.example.com/podcast.mp3` |
+| `song_file` | URL or path to jingles (first 1s = intro, last 4s = outro; `.mp3`, `.mp4`, or `.m4a`) | `files/intro.mp3` |
 | `cover_file` | Path to cover artwork image | `files/cover.png` |
 | `final_file` | Output filename for final episode | `podcast/episode-001.mp3` |
 | `podcast_bucket` | S3 bucket name (leave empty to skip upload) | `my-podcast-episodes` |

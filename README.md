@@ -34,6 +34,10 @@ Local files, HTTPS, and S3 sources are currently supported. Remote audio
 sources for the Python publisher, including master, intro, and jingle URLs,
 should use HTTPS.
 
+The publisher accepts `.mp3`, `.mp4`, and `.m4a` masters and jingles. If an
+MP4 file has a video track, appu uses the audio track. Published episode
+files, S3 uploads, and feed enclosures stay MP3.
+
 ### Publish pipeline
 
 The following are some environment variables you'll need to specify to have this running.
@@ -55,6 +59,10 @@ The following command creates the episode configuration file, with the publishin
 ```bash
 ./epidator mypodcast-XX.master.mp3
 ```
+
+`epidator` also accepts `mypodcast-XX.master.mp4` and
+`mypodcast-XX.master.m4a`. The master URL keeps that input name. The episode
+YAML still points at the published `mypodcast-XX.mp3` file.
 
 #### Edit and upload the audio file
 
