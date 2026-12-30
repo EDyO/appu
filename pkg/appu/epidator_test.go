@@ -321,6 +321,7 @@ func TestTooManyDriveResults(t *testing.T) {
 func TestGetScriptMissingCredentials(t *testing.T) {
 	restoreEpidatorHooks(t)
 	GetScript = originalGetScript
+	t.Setenv("SCRIPT_HTML", "")
 	t.Setenv("DRIVE_CREDENTIALS_FILE", "")
 
 	_, err := GetScript("Podcast 1")
@@ -335,6 +336,7 @@ func TestGetScriptMissingCredentials(t *testing.T) {
 func TestGetScriptUnreadableCredentialsFile(t *testing.T) {
 	restoreEpidatorHooks(t)
 	GetScript = originalGetScript
+	t.Setenv("SCRIPT_HTML", "")
 	t.Setenv("DRIVE_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "missing.json"))
 
 	_, err := GetScript("Podcast 1")
@@ -343,5 +345,45 @@ func TestGetScriptUnreadableCredentialsFile(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "unable to read client secret file") {
 		t.Errorf("error = %q, want unreadable credentials file", err)
+	}
+}
+
+func TestGetScriptReadsLocalHTMLFixture(t *testing.T) {
+	restoreEpidatorHooks(t)
+	GetScript = originalGetScript
+	t.Setenv("DRIVE_CREDENTIALS_FILE", "")
+
+	scriptPath := filepath.Join("..", "..", "test_data", "episode-script.html")
+	want, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("read local script fixture: %v", err)
+	}
+	t.Setenv("SCRIPT_HTML", scriptPath)
+
+	got, err := GetScript("Podcast 1")
+	if err != nil {
+		t.Fatalf("GetScript local fixture: %v", err)
+	}
+	if got != string(want) {
+		t.Errorf("GetScript local fixture = %q, want fixture contents", got)
+	}
+}
+
+func TestGetScriptMissingLocalHTMLFixture(t *testing.T) {
+	restoreEpidatorHooks(t)
+	GetScript = originalGetScript
+	t.Setenv("DRIVE_CREDENTIALS_FILE", "")
+	missing := filepath.Join(t.TempDir(), "missing-script.html")
+	t.Setenv("SCRIPT_HTML", missing)
+
+	_, err := GetScript("Podcast 1")
+	if err == nil {
+		t.Fatal("expected GetScript to fail for a missing local script fixture")
+	}
+	if !strings.Contains(err.Error(), "unable to read local script file") {
+		t.Errorf("error = %q, want missing local script fixture", err)
+	}
+	if !strings.Contains(err.Error(), missing) {
+		t.Errorf("error = %q, want missing fixture path", err)
 	}
 }

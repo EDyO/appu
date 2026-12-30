@@ -42,6 +42,9 @@ export DRIVE_CREDENTIALS_FILE=/path/to/your/drive_credentials.json
 export AWS_PROFILE=appu
 ```
 
+For local testing without Google Drive, set `SCRIPT_HTML` to a local HTML
+episode script. Leave `SCRIPT_HTML` unset for the production Drive lookup.
+
 #### Collect data for episode
 
 The following command creates the episode configuration file, with the publishing details for this episode calculated. The created file is named with the first part of the filename and in YAML format. In the example command, it would be named `mypodcast-XX.yaml`:
