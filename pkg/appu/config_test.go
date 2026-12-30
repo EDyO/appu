@@ -109,6 +109,68 @@ func TestLoadConfigYAMLInvalidYAML(t *testing.T) {
 	}
 }
 
+func TestPrepareFilesPublishesMP3NameForMP4Master(t *testing.T) {
+	originalDownloadFile := DownloadFile
+	DownloadFile = MockDownload()
+	t.Cleanup(func() {
+		DownloadFile = originalDownloadFile
+	})
+
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	if err := os.MkdirAll(filepath.Join("data", "cfg"), 0o755); err != nil {
+		t.Fatalf("create cfg directory: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join("data", "files"), 0o755); err != nil {
+		t.Fatalf("create files directory: %v", err)
+	}
+
+	cfg := &Config{
+		Album:   "My Podcast",
+		Artist:  "Me",
+		Bucket:  "mypodcast-episodes",
+		Cover:   "https://my.podcast.com/media/cover.png",
+		Intro:   "https://my.podcast.com/media/intro.mp3",
+		Master:  "https://my.podcast.com/masters/mypodcast-1.master.mp4",
+		PubDate: time.Date(2021, 9, 10, 17, 21, 37, 0, time.UTC),
+		Summary: "In this episode I'll talk about my podcast.",
+		Title:   "Podcast 1 - My Podcast",
+		TrackNo: 1,
+	}
+	if err := cfg.PrepareFiles(); err != nil {
+		t.Fatalf("PrepareFiles: %v", err)
+	}
+
+	configFile, err := os.ReadFile(filepath.Join("data", "cfg", "config.cfg"))
+	if err != nil {
+		t.Fatalf("read generated config: %v", err)
+	}
+	configText := string(configFile)
+	if !strings.Contains(configText, "podcast_file   = https://my.podcast.com/masters/mypodcast-1.master.mp4") {
+		t.Errorf("config.cfg should keep the MP4 master URL:\n%s", configText)
+	}
+	if !strings.Contains(configText, "final_file     = podcast/mypodcast-1.mp3") {
+		t.Errorf("config.cfg should publish an MP3 final file:\n%s", configText)
+	}
+}
+
+func TestPublishedEpisodeName(t *testing.T) {
+	cases := []struct {
+		trackName string
+		want      string
+	}{
+		{"mypodcast-1.master.mp3", "mypodcast-1.mp3"},
+		{"mypodcast-1.master.mp4", "mypodcast-1.mp3"},
+		{"mypodcast-1.master.m4a", "mypodcast-1.mp3"},
+		{"mypodcast-1.master.MP4", "mypodcast-1.mp3"},
+	}
+	for _, tc := range cases {
+		if got := publishedEpisodeName(tc.trackName); got != tc.want {
+			t.Errorf("publishedEpisodeName(%q) = %q, want %q", tc.trackName, got, tc.want)
+		}
+	}
+}
+
 func TestPrepareFilesDownloadFailure(t *testing.T) {
 	originalDownloadFile := DownloadFile
 	DownloadFile = func(string, string) error {

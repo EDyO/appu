@@ -32,6 +32,9 @@ func cliErrorf(format string, err error) error {
 
 func run(args []string) error {
 	trackName := args[1]
+	if err := validateMasterTrackName(trackName); err != nil {
+		return err
+	}
 	podcastYAML := os.Getenv("PODCAST_YAML")
 	if podcastYAML == "" {
 		podcastYAML = "podcast.yaml"
@@ -91,4 +94,16 @@ func run(args []string) error {
 	}
 
 	return nil
+}
+
+func validateMasterTrackName(trackName string) error {
+	lower := strings.ToLower(trackName)
+	for _, extension := range []string{".mp3", ".mp4", ".m4a"} {
+		if strings.HasSuffix(lower, extension) {
+			return nil
+		}
+	}
+	return fmt.Errorf(
+		"unsupported master file extension; accepted extensions: .mp3, .mp4, .m4a",
+	)
 }

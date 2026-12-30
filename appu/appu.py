@@ -1,7 +1,7 @@
 import sys
 from cli import get_logger, parse_config
 from audio import (
-    load_mp3,
+    load_audio,
     get_jingles,
     glue_tracks,
     normalize_audio,
@@ -23,7 +23,7 @@ mp3_tags = {
 }
 
 logger.info("Importing podcast")
-podcast = load_mp3(cfg['podcast_file'], "podcast")
+podcast = load_audio(cfg['podcast_file'], "podcast")
 
 logger.info("Clamping long silences")
 podcast = clamp_silence(podcast)

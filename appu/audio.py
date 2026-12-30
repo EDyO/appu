@@ -1,6 +1,7 @@
 import re
 import logging
 import os
+from urllib.parse import unquote, urlparse
 import requests
 import boto3
 from botocore.exceptions import ClientError
@@ -8,16 +9,40 @@ from pydub import AudioSegment
 from pydub.effects import normalize, compress_dynamic_range
 from pydub.silence import detect_silence
 
-def download_file(mp3_file_name, file_type):
+ACCEPTED_AUDIO_EXTENSIONS = ('.mp3', '.mp4', '.m4a')
+UNSUPPORTED_AUDIO_FORMAT = (
+    'Incorrect audio file format. Accepted extensions: .mp3, .mp4, .m4a'
+)
+
+
+def audio_extension(file_name):
+    """Return the lowercase extension of a local path or remote URL."""
+    parsed = urlparse(file_name)
+    path = unquote(parsed.path if parsed.scheme else file_name)
+    return os.path.splitext(path)[1].lower()
+
+
+def require_accepted_audio_extension(file_name):
+    """Return the accepted extension or stop before decoding."""
+    extension = audio_extension(file_name)
+    if extension not in ACCEPTED_AUDIO_EXTENSIONS:
+        raise SystemExit(UNSUPPORTED_AUDIO_FORMAT)
+    return extension
+
+
+def download_file(audio_file_name, file_type):
     """
-    This check if is a url and download the file
-    in files directory with podcast.mp3 filename.
+    Download a remote audio URL into the files directory,
+    keeping the source extension in the local filename.
     """
     remotefile = requests.get(
-        mp3_file_name,
+        audio_file_name,
         headers={"User-Agent": "Wget/1.19.4 (linux-gnu)"})
     # Set different file name if is jingle or podcast file.
-    result_file = "files/{}.mp3".format(file_type)
+    result_file = "files/{}{}".format(
+        file_type,
+        require_accepted_audio_extension(audio_file_name),
+    )
     os.makedirs(os.path.dirname(result_file), exist_ok=True)
     with open(result_file, 'wb') as output:
         output.write(remotefile.content)
@@ -52,22 +77,30 @@ def download_file_from_s3(s3_url, s3_client=None):
     return file_name
 
 
-def load_mp3(mp3_file_name, file_type='podcast'):
+def load_audio(audio_file_name, file_type='podcast'):
     """
-    This tries to load the audio from a named mp3 file.
-    It checks the filename has mp3 extension.
+    Load audio from a local path, HTTPS URL, or S3 URL.
+
+    Masters and jingles may be MP3, MP4, or M4A. MP4 files with a video
+    track are decoded from their audio track. The published episode is
+    still exported as MP3 by the publisher entrypoint.
     """
     url_pattern = re.compile('^http[s]://')
     s3_pattern = re.compile('^s3://')
-    if url_pattern.match(mp3_file_name):
-        mp3_file_name = download_file(mp3_file_name, file_type)
-    elif s3_pattern.match(mp3_file_name):
-        mp3_file_name = download_file_from_s3(mp3_file_name)
-    if not mp3_file_name.lower().endswith('.mp3'):
-        raise SystemExit(
-            'Incorrect audio file format. The file must have .mp3 extension'
-        )
-    return AudioSegment.from_mp3(mp3_file_name)
+    require_accepted_audio_extension(audio_file_name)
+    if url_pattern.match(audio_file_name):
+        audio_file_name = download_file(audio_file_name, file_type)
+    elif s3_pattern.match(audio_file_name):
+        audio_file_name = download_file_from_s3(audio_file_name)
+    extension = require_accepted_audio_extension(audio_file_name)
+    if extension == '.mp3':
+        return AudioSegment.from_mp3(audio_file_name)
+    return AudioSegment.from_file(audio_file_name)
+
+
+def load_mp3(mp3_file_name, file_type='podcast'):
+    """Load audio, keeping the historical MP3 loader name."""
+    return load_audio(mp3_file_name, file_type)
 
 
 def get_jingles(song_file_name):
@@ -75,7 +108,7 @@ def get_jingles(song_file_name):
     This function returns both starting and ending
     jingles.
     """
-    song = load_mp3(song_file_name, "jingle")
+    song = load_audio(song_file_name, "jingle")
     return song[:20000], song[-40000:]
 
 
