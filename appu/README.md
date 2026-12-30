@@ -53,26 +53,40 @@ You'll need:
 
 ### 🐳 Docker Usage
 
+These commands match the [publish pipeline](../README.md#publish-pipeline) in the repository README. Run them from the repository root so the `data/` mounts resolve.
+
 1. Build the image:
    ```bash
-   docker build --pull --rm -f "Dockerfile" -t appu .
+   docker build -t ghcr.io/edyo/appu:local appu/.
    ```
 
-2. Run the container:
+   From this `appu/` directory, the equivalent build is:
    ```bash
-   docker run --rm \
-     -v $(pwd)/config.cfg:/home/appu/cfg/config.cfg \
-     -v $(pwd)/.aws/credentials:/home/appu/.aws/credentials \
-     appu
+   docker build -t ghcr.io/edyo/appu:local .
    ```
 
-   To skip S3 upload:
+2. Run the container with the same four mounts as the documented publish sequence. The image default command is `/usr/local/bin/python /home/appu/appu.py`. Put `config.cfg` in `data/cfg/`, local assets in `data/files/`, and write the edited episode under `data/podcast/`:
    ```bash
    docker run --rm \
-     -v $(pwd)/config.cfg:/home/appu/cfg/config.cfg \
-     appu \
-     python appu.py --no-upload
+     -v ${PWD}/data/cfg:/home/appu/cfg \
+     -v ${HOME}/.aws/credentials:/home/appu/.aws/credentials \
+     -v ${PWD}/data/files:/home/appu/files \
+     -v ${PWD}/data/podcast:/home/appu/podcast \
+     ghcr.io/edyo/appu:local
    ```
+
+   To skip S3 upload, keep those mounts and pass `--no-upload` to the default image command:
+   ```bash
+   docker run --rm \
+     -v ${PWD}/data/cfg:/home/appu/cfg \
+     -v ${HOME}/.aws/credentials:/home/appu/.aws/credentials \
+     -v ${PWD}/data/files:/home/appu/files \
+     -v ${PWD}/data/podcast:/home/appu/podcast \
+     ghcr.io/edyo/appu:local \
+     /usr/local/bin/python /home/appu/appu.py --no-upload
+   ```
+
+   `--no-upload` still needs the `cfg`, `files`, and `podcast` mounts because the container reads `./cfg/config.cfg` and the example configuration uses `files/` and `podcast/` paths. AWS credentials are unused while upload is skipped.
 
 ## ⚙️ Configuration
 
