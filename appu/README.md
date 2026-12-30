@@ -6,7 +6,7 @@ APPu, **A**utomatic **P**odcast **Pu**blisher, is a tool used to automate podcas
 
 This tool automates the podcast episode publication workflow:
 
-1. **⬇️ Downloads and merges audio**: Retrieves the master recording, intro, and outro tracks from local paths or remote URLs (HTTP/HTTPS or S3).
+1. **⬇️ Downloads and merges audio**: Retrieves the master recording, intro, and outro tracks from local paths, HTTPS URLs, or S3.
 2. **🎛️ Processes audio**: Joins tracks together, normalizes volume levels, y recorta silencios largos de forma suave.
 3. **📝 Embeds metadata**: Fills ID3 tags with episode information and embeds cover artwork.
 4. **☁️ Optionally uploads**: Publishes the final audio file to an S3 bucket (can be skipped with `--no-upload` flag).
@@ -23,8 +23,11 @@ You'll need:
 
 **Supported Audio Sources:**
 - 📁 Local files
-- 🌐 HTTP/HTTPS URLs
+- 🌐 HTTPS URLs
 - ☁️ S3 URLs (requires AWS credentials)
+
+Remote audio sources for the publisher, including master, intro, and jingle
+URLs, should use HTTPS.
 
 ## 🚀 Usage
 
@@ -96,7 +99,7 @@ Create a `config.cfg` file in INI format with the following sections:
 
 | Key | Description | Example |
 |-----|-------------|---------|
-| `podcast_file` | URL or path to master recording (HTTP/HTTPS or S3) | `https://cdn.example.com/podcast.mp3` |
+| `podcast_file` | URL or path to master recording (HTTPS or S3) | `https://cdn.example.com/podcast.mp3` |
 | `song_file` | URL or path to jingles (first 1s = intro, last 4s = outro) | `files/intro.mp3` |
 | `cover_file` | Path to cover artwork image | `files/cover.png` |
 | `final_file` | Output filename for final episode | `podcast/episode-001.mp3` |

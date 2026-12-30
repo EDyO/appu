@@ -30,7 +30,9 @@ We recommend to use some secure online storage for your podcast configuration an
 It's also interesting for sharing the publishing process within teams.
 
 While appu accepts using local files as master copies, we recommend to have them online.
-HTTP/HTTPS and S3 sources are currently supported.
+Local files, HTTPS, and S3 sources are currently supported. Remote audio
+sources for the Python publisher, including master, intro, and jingle URLs,
+should use HTTPS.
 
 ### Publish pipeline
 
