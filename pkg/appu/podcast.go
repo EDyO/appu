@@ -51,9 +51,36 @@ var tooManyResults = func(r []*drive.File) error {
 	)
 }
 
+// scriptHTMLEnv names the default-off override that reads a local HTML
+// episode script instead of looking the document up in Google Drive.
+const scriptHTMLEnv = "SCRIPT_HTML"
+
+func readLocalScriptHTML() (string, bool, error) {
+	path := os.Getenv(scriptHTMLEnv)
+	if path == "" {
+		return "", false, nil
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return "", true, fmt.Errorf(
+			"unable to read local script file %s: %v",
+			path,
+			err,
+		)
+	}
+
+	return string(content), true, nil
+}
+
 // GetScript returns the content of the script which name matches the
-// `episodeTag` in HTML, or an error.
+// `episodeTag` in HTML, or an error. When SCRIPT_HTML is set, GetScript
+// reads that local HTML file and skips the Drive lookup.
 var GetScript = func(episodeTag string) (string, error) {
+	if content, ok, err := readLocalScriptHTML(); ok {
+		return content, err
+	}
+
 	q := fmt.Sprintf("name contains '%v'", episodeTag)
 
 	svc, err := gdrive.GetService(
