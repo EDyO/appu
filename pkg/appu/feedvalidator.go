@@ -1,8 +1,10 @@
 package appu
 
 import (
+	"bytes"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -93,14 +95,8 @@ func LocalFeedErrors(path string) []string {
 		return []string{fmt.Sprintf("feed file %s cannot be read: %v", path, err)}
 	}
 
-	var feed rssFeed
-	if err := xml.Unmarshal(contents, &feed); err != nil {
-		var probe struct {
-			XMLName xml.Name
-		}
-		if xml.Unmarshal(contents, &probe) == nil && probe.XMLName.Local != "rss" {
-			return []string{fmt.Sprintf("feed file %s is not an RSS document", path)}
-		}
+	feed, err := parseRSSFeed(contents)
+	if err != nil {
 		return []string{fmt.Sprintf("feed file %s is not well-formed XML: %v", path, err)}
 	}
 	if feed.XMLName.Local != "rss" {
@@ -112,6 +108,151 @@ func LocalFeedErrors(path string) []string {
 		return errors
 	}
 	return rssContentErrors(contents, feed)
+}
+
+func parseRSSFeed(contents []byte) (rssFeed, error) {
+	decoder := xml.NewDecoder(bytes.NewReader(contents))
+	var feed rssFeed
+	seenRoot := false
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return rssFeed{}, err
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		if !seenRoot {
+			seenRoot = true
+			feed.XMLName = start.Name
+			feed.Version = xmlAttr(start, "version")
+			continue
+		}
+		if feed.XMLName.Local != "rss" {
+			if err := decoder.Skip(); err != nil {
+				return rssFeed{}, err
+			}
+			continue
+		}
+		if isRSSElement(start.Name, "channel") && feed.Channel == nil {
+			channel, err := readRSSChannel(decoder)
+			if err != nil {
+				return rssFeed{}, err
+			}
+			feed.Channel = &channel
+			continue
+		}
+		if err := decoder.Skip(); err != nil {
+			return rssFeed{}, err
+		}
+	}
+	if !seenRoot {
+		return rssFeed{}, fmt.Errorf("empty document")
+	}
+	return feed, nil
+}
+
+func readRSSChannel(decoder *xml.Decoder) (rssChannel, error) {
+	var channel rssChannel
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return rssChannel{}, err
+		}
+		switch value := token.(type) {
+		case xml.StartElement:
+			if err := readRSSChannelChild(decoder, value, &channel); err != nil {
+				return rssChannel{}, err
+			}
+		case xml.EndElement:
+			if isRSSElement(value.Name, "channel") {
+				return channel, nil
+			}
+		}
+	}
+}
+
+func readRSSChannelChild(decoder *xml.Decoder, start xml.StartElement, channel *rssChannel) error {
+	switch {
+	case isRSSElement(start.Name, "title") && strings.TrimSpace(channel.Title) == "":
+		return decodeRSSText(decoder, start, &channel.Title)
+	case isRSSElement(start.Name, "link") && strings.TrimSpace(channel.Link) == "":
+		return decodeRSSText(decoder, start, &channel.Link)
+	case isRSSElement(start.Name, "description") && strings.TrimSpace(channel.Description) == "":
+		return decodeRSSText(decoder, start, &channel.Description)
+	case isRSSElement(start.Name, "item"):
+		item, err := readRSSItem(decoder)
+		if err != nil {
+			return err
+		}
+		channel.Items = append(channel.Items, item)
+		return nil
+	default:
+		return decoder.Skip()
+	}
+}
+
+func readRSSItem(decoder *xml.Decoder) (rssItem, error) {
+	var item rssItem
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return rssItem{}, err
+		}
+		switch value := token.(type) {
+		case xml.StartElement:
+			if err := readRSSItemChild(decoder, value, &item); err != nil {
+				return rssItem{}, err
+			}
+		case xml.EndElement:
+			if isRSSElement(value.Name, "item") {
+				return item, nil
+			}
+		}
+	}
+}
+
+func readRSSItemChild(decoder *xml.Decoder, start xml.StartElement, item *rssItem) error {
+	switch {
+	case isRSSElement(start.Name, "title") && strings.TrimSpace(item.Title) == "":
+		return decodeRSSText(decoder, start, &item.Title)
+	case isRSSElement(start.Name, "description") && strings.TrimSpace(item.Description) == "":
+		return decodeRSSText(decoder, start, &item.Description)
+	case isRSSElement(start.Name, "guid") && strings.TrimSpace(item.GUID) == "":
+		return decodeRSSText(decoder, start, &item.GUID)
+	case isRSSElement(start.Name, "pubDate") && strings.TrimSpace(item.PubDate) == "":
+		return decodeRSSText(decoder, start, &item.PubDate)
+	case isRSSElement(start.Name, "enclosure"):
+		item.Enclosures = append(item.Enclosures, rssEnclosure{
+			URL:    xmlAttr(start, "url"),
+			Length: xmlAttr(start, "length"),
+			Type:   xmlAttr(start, "type"),
+		})
+		return decoder.Skip()
+	default:
+		return decoder.Skip()
+	}
+}
+
+func decodeRSSText(decoder *xml.Decoder, start xml.StartElement, dest *string) error {
+	return decoder.DecodeElement(dest, &start)
+}
+
+func isRSSElement(name xml.Name, local string) bool {
+	return name.Space == "" && name.Local == local
+}
+
+func xmlAttr(start xml.StartElement, local string) string {
+	for _, attr := range start.Attr {
+		if attr.Name.Space == "" && attr.Name.Local == local {
+			return attr.Value
+		}
+	}
+	return ""
 }
 
 func rssShapeErrors(feed rssFeed) []string {
