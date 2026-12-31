@@ -60,6 +60,40 @@ func TestLocalFeedErrorsAcceptValidFeed(t *testing.T) {
 	}
 }
 
+func TestLocalFeedErrorsKeepChannelLinkWhenAtomLinkFollows(t *testing.T) {
+	path := writeFeedFile(t, `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Example Podcast</title>
+    <link>https://podcast.example.com</link>
+    <description>Example feed</description>
+    <atom:link href="https://podcast.example.com" rel="self" type="application/rss+xml"></atom:link>
+    <item>
+      <title>Earlier episode</title>
+      <guid>https://podcast.example.com/episodes/108.mp3</guid>
+      <description>Keep this one</description>
+      <pubDate>Thu, 10 Dec 2026 08:35:50 +0000</pubDate>
+      <enclosure url="https://podcast.example.com/episodes/108.mp3" length="10" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>`)
+	if errors := LocalFeedErrors(path); len(errors) != 0 {
+		t.Fatalf("feedupdater-style atom:link hid the channel link: %v", errors)
+	}
+}
+
+func TestLocalFeedErrorsAtomLinkDoesNotReplaceMissingChannelLink(t *testing.T) {
+	path := writeFeedFile(t, `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Example Podcast</title>
+    <description>Example feed</description>
+    <atom:link href="https://podcast.example.com" rel="self" type="application/rss+xml"></atom:link>
+  </channel>
+</rss>`)
+	assertLocalErrorContains(t, path, "channel is missing link")
+}
+
 func TestLocalFeedErrorsMissingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.xml")
 	assertLocalErrorContains(t, path, "does not exist")
