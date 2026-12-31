@@ -137,7 +137,18 @@ run_publisher() {
 			-e AWS_DEFAULT_REGION=eu-central-1
 			-e AWS_EC2_METADATA_DISABLED=true
 		)
-		if [ -f "${WORKDIR}/data/files/local-ca.pem" ]; then
+		# The Action CI harness copies data/files/local-ca.pem after
+		# epidator creates that directory. Wait briefly so Docker can
+		# trust the local HTTPS fixtures.
+		ca_file="${WORKDIR}/data/files/local-ca.pem"
+		if [ ! -f "${ca_file}" ]; then
+			waited=0
+			while [ "${waited}" -lt 20 ] && [ ! -f "${ca_file}" ]; do
+				sleep 0.05
+				waited=$((waited + 1))
+			done
+		fi
+		if [ -f "${ca_file}" ]; then
 			docker_args+=(-e REQUESTS_CA_BUNDLE=/home/appu/files/local-ca.pem)
 		fi
 	fi
