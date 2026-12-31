@@ -7,11 +7,8 @@ inputs:
   feed:
     description: Feed object key passed to uploader.
     required: true
-  feed-url:
-    description: Feed URL passed to feedupdater.
-    required: true
   podcast-yaml:
-    description: Path exported as PODCAST_YAML.
+    description: Path exported as PODCAST_YAML. feedupdater reads feedURL from that file.
     required: true
   drive-credentials:
     description: Path exported as DRIVE_CREDENTIALS_FILE. Unused when SCRIPT_HTML is set.
@@ -20,7 +17,7 @@ inputs:
     description: Host path mounted at /home/appu/.aws/credentials. When AWS_PROFILE is set, it is forwarded into the publisher container so a named profile in that file is used. The Action does not read AWS_SHARED_CREDENTIALS_FILE; pass the credentials file path as this input.
     required: true
   appu-version:
-    description: Release tag such as v0.0.7, also used as the ghcr.io/edyo/appu image tag. Use local to build from the checked-out Action source.
+    description: Release tag such as v0.0.8, also used as the ghcr.io/edyo/appu image tag. Use local to build from the checked-out Action source. This Action needs a release that contains the one-argument feedupdater. v0.0.8 binaries still expect the feed URL argument.
     required: true
   working-directory:
     description: Directory that already contains <episode>.master.mp3.
@@ -35,7 +32,6 @@ runs:
         GITHUB_ACTION_PATH: ${{ github.action_path }}
         INPUT_EPISODE: ${{ inputs.episode }}
         INPUT_FEED: ${{ inputs.feed }}
-        INPUT_FEED_URL: ${{ inputs.feed-url }}
         INPUT_PODCAST_YAML: ${{ inputs.podcast-yaml }}
         INPUT_DRIVE_CREDENTIALS: ${{ inputs.drive-credentials }}
         INPUT_AWS_CREDENTIALS: ${{ inputs.aws-credentials }}

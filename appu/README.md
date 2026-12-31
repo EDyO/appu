@@ -100,7 +100,7 @@ These commands match the [publish pipeline](../README.md#publish-pipeline) in th
      /usr/local/bin/python /home/appu/appu.py --no-upload
    ```
 
-   `--no-upload` still needs the `cfg`, `files`, and `podcast` mounts because the container reads `./cfg/config.cfg` and the example configuration uses `files/` and `podcast/` paths. AWS credentials are unused while upload is skipped.
+   `--no-upload` still needs the `cfg`, `files`, and `podcast` mounts because the container reads `./cfg/config.cfg` and the example configuration uses `files/` and `podcast/` paths. `--no-upload` skips AWS credentials for the upload step. S3 source URLs still need credentials to download.
 
 ## ⚙️ Configuration
 

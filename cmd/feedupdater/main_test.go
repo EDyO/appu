@@ -17,22 +17,118 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-func TestFeedupdaterMissingArguments(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected feedupdater to panic when required arguments are missing")
-		}
-	}()
+func writePodcastYAML(t *testing.T, path, feedURL string) {
+	t.Helper()
+	contents := fmt.Sprintf("feedURL: %s\n", feedURL)
+	if strings.TrimSpace(feedURL) == "" {
+		contents = fmt.Sprintf("feedURL: %q\n", feedURL)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatalf("write podcast YAML: %v", err)
+	}
+}
 
-	_ = run([]string{"feedupdater"})
+func setPodcastYAML(t *testing.T, path string) {
+	t.Helper()
+	t.Setenv("PODCAST_YAML", path)
+}
+
+func TestFeedupdaterMissingArguments(t *testing.T) {
+	err := run([]string{"feedupdater"})
+	if err == nil {
+		t.Fatal("expected feedupdater to return a usage error when the episode YAML argument is missing")
+	}
+	if !strings.Contains(err.Error(), "usage: feedupdater <episode YAML>") {
+		t.Errorf("error = %q, want usage error", err)
+	}
+}
+
+func TestFeedupdaterExtraArguments(t *testing.T) {
+	err := run([]string{
+		"feedupdater",
+		"episode.yaml",
+		"https://podcast.example.com/feed.xml",
+	})
+	if err == nil {
+		t.Fatal("expected feedupdater to fail when extra positional arguments are present")
+	}
+	if !strings.Contains(err.Error(), "usage: feedupdater <episode YAML>") {
+		t.Errorf("error = %q, want usage error", err)
+	}
+}
+
+func TestFeedupdaterMissingPodcastYAML(t *testing.T) {
+	t.Chdir(t.TempDir())
+	setPodcastYAML(t, filepath.Join(t.TempDir(), "missing.yaml"))
+
+	err := run([]string{"feedupdater", "episode.yaml"})
+	if err == nil {
+		t.Fatal("expected feedupdater to fail when the podcast YAML cannot be read")
+	}
+	if !strings.Contains(err.Error(), "Error loading podcast YAML") {
+		t.Errorf("error = %q, want podcast YAML load failure", err)
+	}
+}
+
+func TestFeedupdaterEmptyFeedURL(t *testing.T) {
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	writePodcastYAML(t, podcastYAML, "")
+	setPodcastYAML(t, podcastYAML)
+
+	err := run([]string{"feedupdater", "episode.yaml"})
+	if err == nil {
+		t.Fatal("expected feedupdater to fail when feedURL is empty")
+	}
+	if !strings.Contains(err.Error(), "missing feedURL") {
+		t.Errorf("error = %q, want empty feedURL failure", err)
+	}
+}
+
+func TestFeedupdaterWhitespaceFeedURL(t *testing.T) {
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	writePodcastYAML(t, podcastYAML, "   ")
+	setPodcastYAML(t, podcastYAML)
+
+	err := run([]string{"feedupdater", "episode.yaml"})
+	if err == nil {
+		t.Fatal("expected feedupdater to fail when feedURL is whitespace-only")
+	}
+	if !strings.Contains(err.Error(), "missing feedURL") {
+		t.Errorf("error = %q, want missing feedURL failure", err)
+	}
+}
+
+func TestFeedupdaterInvalidPodcastYAML(t *testing.T) {
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	if err := os.WriteFile(podcastYAML, []byte("feedURL: [unterminated\n"), 0o644); err != nil {
+		t.Fatalf("write invalid podcast YAML: %v", err)
+	}
+	setPodcastYAML(t, podcastYAML)
+
+	err := run([]string{"feedupdater", "episode.yaml"})
+	if err == nil {
+		t.Fatal("expected feedupdater to fail when the podcast YAML is invalid")
+	}
+	if !strings.Contains(err.Error(), "Error loading podcast YAML") {
+		t.Errorf("error = %q, want invalid podcast YAML failure", err)
+	}
 }
 
 func TestFeedupdaterConfigLoadFailure(t *testing.T) {
-	t.Chdir(t.TempDir())
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	writePodcastYAML(t, podcastYAML, "https://podcast.example.com/feed.xml")
+	setPodcastYAML(t, podcastYAML)
 
 	err := run([]string{
 		"feedupdater",
-		"https://podcast.example.com/feed.xml",
 		filepath.Join(t.TempDir(), "missing.yaml"),
 	})
 	if err == nil {
@@ -44,7 +140,12 @@ func TestFeedupdaterConfigLoadFailure(t *testing.T) {
 }
 
 func TestFeedupdaterSuccessWritesUpdatedFeed(t *testing.T) {
-	t.Chdir(t.TempDir())
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	writePodcastYAML(t, podcastYAML, "https://podcast.example.com/feed.xml")
+	setPodcastYAML(t, podcastYAML)
 
 	episodeURL := "https://podcast.example.com/episodes/109.mp3"
 	cfg := appu.Config{
@@ -97,11 +198,7 @@ func TestFeedupdaterSuccessWritesUpdatedFeed(t *testing.T) {
 	}
 	originalStdout := os.Stdout
 	os.Stdout = writer
-	runErr := run([]string{
-		"feedupdater",
-		"https://podcast.example.com/feed.xml",
-		"episode.yaml",
-	})
+	runErr := run([]string{"feedupdater", "episode.yaml"})
 	writer.Close()
 	os.Stdout = originalStdout
 	if runErr != nil {
@@ -121,6 +218,25 @@ func TestFeedupdaterSuccessWritesUpdatedFeed(t *testing.T) {
 	}
 	if _, err := os.Stat("feed_podcast.xml"); err != nil {
 		t.Errorf("expected feedupdater to keep writing feed_podcast.xml: %v", err)
+	}
+}
+
+func TestFeedupdaterDefaultPodcastYAML(t *testing.T) {
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	t.Setenv("PODCAST_YAML", "")
+
+	writePodcastYAML(t, "podcast.yaml", "https://podcast.example.com/feed.xml")
+
+	err := run([]string{
+		"feedupdater",
+		filepath.Join(workDir, "missing.yaml"),
+	})
+	if err == nil {
+		t.Fatal("expected feedupdater to reach episode YAML loading after defaulting to podcast.yaml")
+	}
+	if !strings.Contains(err.Error(), "Error loading config file:") {
+		t.Errorf("error = %q, want default podcast.yaml to load before the missing episode YAML", err)
 	}
 }
 
@@ -229,11 +345,28 @@ func writeLocalEpisodeYAML(t *testing.T, workDir, episodeURL string) string {
 	return path
 }
 
-func runFeedupdaterBinary(t *testing.T, bin, workDir, feedURL, yamlPath, stdoutPath string) (string, error) {
+func feedupdaterEnv(podcastYAML string) []string {
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, item := range os.Environ() {
+		if strings.HasPrefix(item, "PODCAST_YAML=") {
+			continue
+		}
+		env = append(env, item)
+	}
+	if podcastYAML != "" {
+		env = append(env, "PODCAST_YAML="+podcastYAML)
+	}
+	return env
+}
+
+func runFeedupdaterBinary(t *testing.T, bin, workDir, yamlPath, stdoutPath, podcastYAML string, extraArgs ...string) (string, error) {
 	t.Helper()
 
-	cmd := exec.Command(bin, feedURL, yamlPath)
+	args := []string{yamlPath}
+	args = append(args, extraArgs...)
+	cmd := exec.Command(bin, args...)
 	cmd.Dir = workDir
+	cmd.Env = feedupdaterEnv(podcastYAML)
 	stderr, err := os.Create(filepath.Join(workDir, "feedupdater.stderr"))
 	if err != nil {
 		t.Fatalf("create stderr capture: %v", err)
@@ -299,15 +432,17 @@ func TestFeedupdaterBinaryLocalFeed(t *testing.T) {
 	local := startLocalFeedServer(t)
 	workDir := t.TempDir()
 	yamlPath := writeLocalEpisodeYAML(t, workDir, local.episodeURL())
+	podcastYAML := filepath.Join(workDir, "custom-podcast.yaml")
+	writePodcastYAML(t, podcastYAML, local.feedURL())
 	stdoutPath := filepath.Join(workDir, "new_feed.xml")
 
 	output, err := runFeedupdaterBinary(
 		t,
 		bin,
 		workDir,
-		local.feedURL(),
 		yamlPath,
 		stdoutPath,
+		podcastYAML,
 	)
 	if err != nil {
 		t.Fatalf("documented feedupdater command: %v\n%s", err, output)
@@ -331,19 +466,48 @@ func TestFeedupdaterBinaryLocalFeed(t *testing.T) {
 	}
 }
 
-func TestFeedupdaterBinaryDownloadFailure(t *testing.T) {
+func TestFeedupdaterBinaryDefaultPodcastYAML(t *testing.T) {
 	bin := buildFeedupdaterBinary(t)
+	local := startLocalFeedServer(t)
 	workDir := t.TempDir()
-	yamlPath := writeLocalEpisodeYAML(t, workDir, "http://127.0.0.1:1/episodes/mypodcast-1.mp3")
+	yamlPath := writeLocalEpisodeYAML(t, workDir, local.episodeURL())
+	writePodcastYAML(t, filepath.Join(workDir, "podcast.yaml"), local.feedURL())
 	stdoutPath := filepath.Join(workDir, "new_feed.xml")
 
 	output, err := runFeedupdaterBinary(
 		t,
 		bin,
 		workDir,
-		"http://127.0.0.1:1/podcast/feed.xml",
 		yamlPath,
 		stdoutPath,
+		"",
+	)
+	if err != nil {
+		t.Fatalf("feedupdater with default podcast.yaml: %v\n%s", err, output)
+	}
+
+	newFeed, err := os.ReadFile(stdoutPath)
+	if err != nil {
+		t.Fatalf("read redirected stdout new_feed.xml: %v", err)
+	}
+	assertUpdatedLocalFeed(t, string(newFeed), local.episodeURL(), len(local.episodeBytes))
+}
+
+func TestFeedupdaterBinaryDownloadFailure(t *testing.T) {
+	bin := buildFeedupdaterBinary(t)
+	workDir := t.TempDir()
+	yamlPath := writeLocalEpisodeYAML(t, workDir, "http://127.0.0.1:1/episodes/mypodcast-1.mp3")
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	writePodcastYAML(t, podcastYAML, "http://127.0.0.1:1/podcast/feed.xml")
+	stdoutPath := filepath.Join(workDir, "new_feed.xml")
+
+	output, err := runFeedupdaterBinary(
+		t,
+		bin,
+		workDir,
+		yamlPath,
+		stdoutPath,
+		podcastYAML,
 	)
 	if err == nil {
 		t.Fatalf("expected feedupdater to fail when the local feed cannot be downloaded\n%s", output)
@@ -366,6 +530,8 @@ func TestFeedupdaterBinaryMissingEpisodeYAML(t *testing.T) {
 	bin := buildFeedupdaterBinary(t)
 	local := startLocalFeedServer(t)
 	workDir := t.TempDir()
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	writePodcastYAML(t, podcastYAML, local.feedURL())
 	missingYAML := filepath.Join(workDir, "missing.yaml")
 	stdoutPath := filepath.Join(workDir, "new_feed.xml")
 
@@ -373,9 +539,9 @@ func TestFeedupdaterBinaryMissingEpisodeYAML(t *testing.T) {
 		t,
 		bin,
 		workDir,
-		local.feedURL(),
 		missingYAML,
 		stdoutPath,
+		podcastYAML,
 	)
 	if err == nil {
 		t.Fatalf("expected feedupdater to fail when the episode YAML is missing\n%s", output)
@@ -385,5 +551,113 @@ func TestFeedupdaterBinaryMissingEpisodeYAML(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(workDir, "feed_podcast.xml")); !os.IsNotExist(err) {
 		t.Errorf("feed_podcast.xml should not be written when the episode YAML is missing")
+	}
+}
+
+func TestFeedupdaterBinaryMissingEpisodeArgument(t *testing.T) {
+	bin := buildFeedupdaterBinary(t)
+	workDir := t.TempDir()
+
+	cmd := exec.Command(bin)
+	cmd.Dir = workDir
+	output, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected feedupdater to fail when the episode YAML argument is missing\n%s", output)
+	}
+	if !strings.Contains(string(output), "usage: feedupdater <episode YAML>") {
+		t.Errorf("output = %q, want usage error", output)
+	}
+}
+
+func TestFeedupdaterBinaryExtraArguments(t *testing.T) {
+	bin := buildFeedupdaterBinary(t)
+	local := startLocalFeedServer(t)
+	workDir := t.TempDir()
+	yamlPath := writeLocalEpisodeYAML(t, workDir, local.episodeURL())
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	writePodcastYAML(t, podcastYAML, local.feedURL())
+
+	output, err := runFeedupdaterBinary(
+		t,
+		bin,
+		workDir,
+		yamlPath,
+		"",
+		podcastYAML,
+		local.feedURL(),
+	)
+	if err == nil {
+		t.Fatalf("expected feedupdater to fail when extra positional arguments are present\n%s", output)
+	}
+	if !strings.Contains(output, "usage: feedupdater <episode YAML>") {
+		t.Errorf("output = %q, want usage error", output)
+	}
+}
+
+func TestFeedupdaterBinaryMissingPodcastYAML(t *testing.T) {
+	bin := buildFeedupdaterBinary(t)
+	workDir := t.TempDir()
+	yamlPath := writeLocalEpisodeYAML(t, workDir, "https://podcast.example.com/episodes/mypodcast-1.mp3")
+	missingPodcastYAML := filepath.Join(workDir, "missing-podcast.yaml")
+
+	output, err := runFeedupdaterBinary(
+		t,
+		bin,
+		workDir,
+		yamlPath,
+		"",
+		missingPodcastYAML,
+	)
+	if err == nil {
+		t.Fatalf("expected feedupdater to fail when the podcast YAML is missing\n%s", output)
+	}
+	if !strings.Contains(output, "Error loading podcast YAML") {
+		t.Errorf("output = %q, want missing podcast YAML failure", output)
+	}
+}
+
+func TestFeedupdaterBinaryEmptyFeedURL(t *testing.T) {
+	bin := buildFeedupdaterBinary(t)
+	workDir := t.TempDir()
+	yamlPath := writeLocalEpisodeYAML(t, workDir, "https://podcast.example.com/episodes/mypodcast-1.mp3")
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	writePodcastYAML(t, podcastYAML, "")
+
+	output, err := runFeedupdaterBinary(
+		t,
+		bin,
+		workDir,
+		yamlPath,
+		"",
+		podcastYAML,
+	)
+	if err == nil {
+		t.Fatalf("expected feedupdater to fail when feedURL is empty\n%s", output)
+	}
+	if !strings.Contains(output, "missing feedURL") {
+		t.Errorf("output = %q, want empty feedURL failure", output)
+	}
+}
+
+func TestFeedupdaterBinaryWhitespaceFeedURL(t *testing.T) {
+	bin := buildFeedupdaterBinary(t)
+	workDir := t.TempDir()
+	yamlPath := writeLocalEpisodeYAML(t, workDir, "https://podcast.example.com/episodes/mypodcast-1.mp3")
+	podcastYAML := filepath.Join(workDir, "podcast.yaml")
+	writePodcastYAML(t, podcastYAML, " \t ")
+
+	output, err := runFeedupdaterBinary(
+		t,
+		bin,
+		workDir,
+		yamlPath,
+		"",
+		podcastYAML,
+	)
+	if err == nil {
+		t.Fatalf("expected feedupdater to fail when feedURL is whitespace-only\n%s", output)
+	}
+	if !strings.Contains(output, "missing feedURL") {
+		t.Errorf("output = %q, want missing feedURL failure", output)
 	}
 }

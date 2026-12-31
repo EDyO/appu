@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/EDyO/appu/pkg/appu"
 )
@@ -28,10 +29,36 @@ func cliErrorf(format string, args ...interface{}) error {
 	return cliMessage(fmt.Sprintf(format, args...))
 }
 
+func podcastYAMLPath() string {
+	podcastYAML := os.Getenv("PODCAST_YAML")
+	if podcastYAML == "" {
+		return "podcast.yaml"
+	}
+	return podcastYAML
+}
+
+func feedURLFromPodcastYAML(path string) (string, error) {
+	podcast, err := appu.LoadPodcastYAML(path)
+	if err != nil {
+		return "", cliErrorf("Error loading podcast YAML %s: %v", path, err)
+	}
+	if strings.TrimSpace(podcast.FeedURL) == "" {
+		return "", cliErrorf("podcast YAML %s is missing feedURL", path)
+	}
+	return podcast.FeedURL, nil
+}
+
 func run(args []string) error {
-	feedURL := args[1]
-	YAMLFileName := args[2]
+	if len(args) != 2 {
+		return cliErrorf("usage: feedupdater <episode YAML>")
+	}
+	YAMLFileName := args[1]
 	feedFileName := "feed_podcast.xml"
+
+	feedURL, err := feedURLFromPodcastYAML(podcastYAMLPath())
+	if err != nil {
+		return err
+	}
 
 	cfg, err := appu.LoadConfigYAML(YAMLFileName)
 	if err != nil {
