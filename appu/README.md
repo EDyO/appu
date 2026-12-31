@@ -186,7 +186,7 @@ Run with `-debug` flag to see which paths are being checked.
 - ✓ See [AWS credentials](../README.md#aws-credentials) for named profiles, the default profile, host environment keys, and config-file profiles.
 - ✓ Check that `podcast_bucket` is not empty
 - ✓ Ensure the S3 bucket exists and your credentials have write permissions
-- ✓ Use `--no-upload` to skip upload and focus on audio processing. `--no-upload` still skips publisher AWS credentials.
+- ✓ Use `--no-upload` to skip upload and focus on audio processing. `--no-upload` skips AWS credentials for the upload step. S3 source URLs still need credentials to download.
 
 ## 🛠️ Development
 

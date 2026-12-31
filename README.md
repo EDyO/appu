@@ -64,7 +64,7 @@ The documented Docker run does not mount `~/.aws/config`. Host `uploader` uses A
 
 #### Other environment variables and flags
 
-`AWS_ENDPOINT_URL` is a local stub override, not a credential setting. Leave it unset for production AWS. `--no-upload` still skips publisher AWS credentials.
+`AWS_ENDPOINT_URL` is a local stub override, not a credential setting. Leave it unset for production AWS. `--no-upload` skips AWS credentials for the upload step. S3 source URLs still need credentials to download.
 
 The host Python publisher, if you run it outside Docker, uses the boto3 default chain, including `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. The documented publish sequence runs that publisher in Docker.
 
