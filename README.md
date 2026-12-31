@@ -131,6 +131,18 @@ with the same GUID before adding the current metadata. Re-running
 publication therefore updates the episode in place and also removes
 duplicate entries with that GUID.
 
+#### Validate the new feed
+
+```bash
+./feedvalidator new_feed.xml
+```
+
+`feedvalidator` runs local RSS checks and the W3C Feed Validator against
+`new_feed.xml`. Local errors or W3C errors stop the publish. W3C warnings
+print and do not fail the command. If the W3C Feed Validator cannot be
+reached after the local checks pass, the command prints a warning and
+exits 0 so `uploader` can still run.
+
 #### Upload the new feed
 
 ```bash
@@ -145,7 +157,7 @@ For local testing without AWS, set `AWS_ENDPOINT_URL` to a stub that accepts S3 
 
 The same sequence is available as a composite Action at `.github/actions/publish-episode`. Callers keep checkout, secrets, and downloads of their own configs and master. The Action fetches or builds the appu artifacts and runs the documented commands.
 
-`v0.0.8` is the live pin and still expects `feed-url` plus the two-argument `feedupdater`. This Action reads `feedURL` from `podcast-yaml` and runs `./feedupdater <episode>.yaml`. This Action needs a later release that contains the one-argument CLI. Until that release exists, callers of this Action should pin a commit SHA or branch, and use `appu-version: local` or another source that contains the new CLI. Named profiles still need a SHA, branch, or a later release, because `v0.0.8` does not forward `AWS_PROFILE`.
+`v0.0.8` is the live pin and still expects `feed-url` plus the two-argument `feedupdater`. This Action reads `feedURL` from `podcast-yaml`, runs `./feedupdater <episode>.yaml`, then `./feedvalidator new_feed.xml` before `uploader`. This Action needs a later release that contains the one-argument CLI and `feedvalidator`. Until that release exists, callers of this Action should pin a commit SHA or branch, and use `appu-version: local` or another source that contains the new CLI. Named profiles still need a SHA, branch, or a later release, because `v0.0.8` does not forward `AWS_PROFILE`.
 
 ```yaml
 - uses: EDyO/appu/.github/actions/publish-episode@<ref>
@@ -166,10 +178,10 @@ The same sequence is available as a composite Action at `.github/actions/publish
 | `podcast-yaml` | Path exported as `PODCAST_YAML`. `feedupdater` reads `feedURL` from that file. |
 | `drive-credentials` | Path exported as `DRIVE_CREDENTIALS_FILE`. Unused when `SCRIPT_HTML` is set. |
 | `aws-credentials` | Host path mounted at `/home/appu/.aws/credentials`. When `AWS_PROFILE` is set, the Action also forwards that profile into the publisher container so a named profile in that file is used. The Action does not read `AWS_SHARED_CREDENTIALS_FILE`; pass the credentials file path as this input. |
-| `appu-version` | Later release tag that contains the one-argument `feedupdater`, also used as the `ghcr.io/edyo/appu` image tag. The special value `local` builds the three commands and the image from the Action source. `v0.0.8` binaries still expect the feed URL argument. |
+| `appu-version` | Later release tag that contains the one-argument `feedupdater` and `feedvalidator.linux_amd64`, also used as the `ghcr.io/edyo/appu` image tag. The special value `local` builds the four commands and the image from the Action source. `v0.0.8` binaries still expect the feed URL argument and do not include `feedvalidator`. |
 | `working-directory` | Directory that already contains `<episode>.master.mp3`. Default `.`. |
 
-`SCRIPT_HTML` and `AWS_ENDPOINT_URL` stay environment variables. When a job sets them, the Action uses those values. When they are unset, Drive and real AWS stay on the production path. When `AWS_PROFILE` is set, the Action forwards it into the publisher container on that production path as well as the local stub path. A named-profile credentials file also needs `AWS_PROFILE` in the job environment on current `main`. Host `uploader` AWS auth stays the caller's environment. See [AWS credentials](#aws-credentials).
+`SCRIPT_HTML`, `AWS_ENDPOINT_URL`, and `W3C_FEED_VALIDATOR_URL` stay environment variables. When a job sets them, the Action uses those values. When they are unset, Drive, real AWS, and the public W3C Feed Validator stay on the production path. Leave `W3C_FEED_VALIDATOR_URL` unset for production. When `AWS_PROFILE` is set, the Action forwards it into the publisher container on that production path as well as the local stub path. A named-profile credentials file also needs `AWS_PROFILE` in the job environment on current `main`. Host `uploader` AWS auth stays the caller's environment. See [AWS credentials](#aws-credentials).
 
 Live publish still pins `EDyO/appu/.github/actions/publish-episode@v0.0.8` until a later appu release. That released Action mounts `aws-credentials` and does not forward `AWS_PROFILE`, so the live pin still needs `[default]` in the file passed as `aws-credentials`.
 

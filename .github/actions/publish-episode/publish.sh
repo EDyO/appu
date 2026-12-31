@@ -94,7 +94,7 @@ prepare_release_artifacts() {
 	require_tool curl
 	require_tool docker
 	local command
-	for command in epidator feedupdater uploader; do
+	for command in epidator feedupdater feedvalidator uploader; do
 		download_release_asset "${version}" "${command}.linux_amd64" "${command}.linux_amd64"
 		chmod +x "${command}.linux_amd64"
 		mv "${command}.linux_amd64" "${command}"
@@ -108,7 +108,7 @@ prepare_local_artifacts() {
 	local root
 	root="$(appu_source_root)"
 	local command
-	for command in epidator feedupdater uploader; do
+	for command in epidator feedupdater feedvalidator uploader; do
 		(cd "${root}" && go build -o "${WORKDIR}/${command}" "./cmd/${command}")
 	done
 	(cd "${root}" && docker build -t ghcr.io/edyo/appu:local appu/.)
@@ -194,4 +194,5 @@ chmod 777 data/files data/podcast
 run_publisher "ghcr.io/edyo/appu:${IMAGE_TAG}" "${AWS_CREDENTIALS_PATH}"
 
 ./feedupdater "${INPUT_EPISODE}.yaml" > new_feed.xml
+./feedvalidator new_feed.xml
 ./uploader new_feed.xml "${INPUT_FEED}" "${INPUT_EPISODE}.yaml"
