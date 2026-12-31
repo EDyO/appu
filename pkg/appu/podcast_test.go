@@ -2,6 +2,8 @@ package appu
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,6 +98,37 @@ func TestNewPodcastScriptDownloadError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "script download failed") {
 		t.Errorf("error = %q, want script download failure", err)
+	}
+}
+
+func TestGetFeedReadsHTTPBody(t *testing.T) {
+	restoreEpidatorHooks(t)
+	GetFeed = originalGetFeed
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s, want GET", r.Method)
+		}
+		_, _ = w.Write([]byte("<rss>feed</rss>"))
+	}))
+	t.Cleanup(server.Close)
+
+	got, err := GetFeed(server.URL)
+	if err != nil {
+		t.Fatalf("GetFeed: %v", err)
+	}
+	if got != "<rss>feed</rss>" {
+		t.Errorf("GetFeed body = %q, want the HTTP response body", got)
+	}
+}
+
+func TestGetFeedInvalidURL(t *testing.T) {
+	restoreEpidatorHooks(t)
+	GetFeed = originalGetFeed
+
+	_, err := GetFeed("http://127.0.0.1:1/missing-feed.xml")
+	if err == nil {
+		t.Fatal("expected GetFeed to fail for an unreachable URL")
 	}
 }
 
