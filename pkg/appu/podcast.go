@@ -142,9 +142,10 @@ type Podcast struct {
 }
 
 // LoadPodcastYAML reads the podcast YAML at `YAMLFile` without
-// downloading the episode script or the feed. Callers that only need
-// configuration such as `feedURL` should use this instead of
-// `NewPodcast`.
+// downloading the episode script or the feed. `NewPodcast` reuses
+// this loader, then downloads the script and the feed. Callers that
+// only need configuration such as `feedURL` should use this instead
+// of `NewPodcast`.
 func LoadPodcastYAML(YAMLFile string) (*Podcast, error) {
 	f, err := os.ReadFile(YAMLFile)
 	if err != nil {
@@ -164,19 +165,13 @@ func LoadPodcastYAML(YAMLFile string) (*Podcast, error) {
 // according with the properties defined in the `YAMLFile`, or an
 // error.
 func NewPodcast(trackName, YAMLFile string) (*Podcast, error) {
-	f, err := os.ReadFile(YAMLFile)
+	podcast, err := LoadPodcastYAML(YAMLFile)
 	if err != nil {
 		return nil, err
 	}
 
-	podcast := &Podcast{
-		trackName: trackName,
-		details:   map[string]interface{}{},
-	}
-	err = yaml.Unmarshal([]byte(f), podcast)
-	if err != nil {
-		return nil, err
-	}
+	podcast.trackName = trackName
+	podcast.details = map[string]interface{}{}
 
 	err = podcast.downloadScript()
 	if err != nil {
