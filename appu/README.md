@@ -18,7 +18,7 @@ All configuration is managed through a single INI-format `config.cfg` file.
 You'll need:
 * 🐍 Python 3.12
 * 📦 Dependencies listed in `requirements.txt` (installed automatically in Docker)
-* 🔑 AWS credentials (if uploading to S3)
+* 🔑 AWS credentials (if uploading to S3). See [AWS credentials](../README.md#aws-credentials) in the repository README.
 * 🐳 [Optional] Docker for containerized execution
 
 **Supported Audio Sources:**
@@ -59,6 +59,8 @@ URLs, should use HTTPS.
    python appu/appu.py -debug
    ```
 
+A host Python run uses the boto3 default chain, including `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. The documented publish sequence runs this publisher in Docker. See [AWS credentials](../README.md#aws-credentials).
+
 ### 🐳 Docker Usage
 
 These commands match the [publish pipeline](../README.md#publish-pipeline) in the repository README. Run them from the repository root so the `data/` mounts resolve.
@@ -84,7 +86,7 @@ These commands match the [publish pipeline](../README.md#publish-pipeline) in th
      ghcr.io/edyo/appu:local
    ```
 
-   The credentials file stays mounted at `/home/appu/.aws/credentials`. `-e AWS_PROFILE` passes the documented host profile into the container when `AWS_PROFILE` is set. Leave `AWS_PROFILE` unset to use the `[default]` profile from that mounted file.
+   The credentials file stays mounted at `/home/appu/.aws/credentials`. `-e AWS_PROFILE` passes the documented host profile into the container when `AWS_PROFILE` is set. Leave `AWS_PROFILE` unset to use the `[default]` profile from that mounted file. Docker does not inherit host `AWS_SHARED_CREDENTIALS_FILE`. If the credentials file is not `${HOME}/.aws/credentials`, change the credentials mount source to that file. Inside the container the file is always `/home/appu/.aws/credentials`. See [AWS credentials](../README.md#aws-credentials).
 
    To skip S3 upload, keep those mounts and pass `--no-upload` to the default image command:
    ```bash
@@ -179,10 +181,12 @@ Ensure `config.cfg` exists in one of these locations:
 Run with `-debug` flag to see which paths are being checked.
 
 ### ❌ S3 Upload Fails
-- ✓ Verify AWS credentials are properly configured
+- ✓ Verify AWS credentials are properly configured. For the documented Docker run, mount the credentials file and set `AWS_PROFILE` when that file uses a named profile such as `[appu]`. Leave `AWS_PROFILE` unset when the mounted file has `[default]`.
+- ✓ If the host credentials file is not `${HOME}/.aws/credentials`, set `AWS_SHARED_CREDENTIALS_FILE` for a host Python run, and change the Docker credentials mount source to that same file. Host `AWS_SHARED_CREDENTIALS_FILE` does not change the Docker mount.
+- ✓ See [AWS credentials](../README.md#aws-credentials) for named profiles, the default profile, host environment keys, and config-file profiles.
 - ✓ Check that `podcast_bucket` is not empty
 - ✓ Ensure the S3 bucket exists and your credentials have write permissions
-- ✓ Use `--no-upload` to skip upload and focus on audio processing
+- ✓ Use `--no-upload` to skip upload and focus on audio processing. `--no-upload` still skips publisher AWS credentials.
 
 ## 🛠️ Development
 
