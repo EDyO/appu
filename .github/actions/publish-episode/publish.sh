@@ -158,7 +158,6 @@ run_publisher() {
 
 require_input episode "${INPUT_EPISODE:-}"
 require_input feed "${INPUT_FEED:-}"
-require_input feed-url "${INPUT_FEED_URL:-}"
 require_input podcast-yaml "${INPUT_PODCAST_YAML:-}"
 require_input drive-credentials "${INPUT_DRIVE_CREDENTIALS:-}"
 require_input aws-credentials "${INPUT_AWS_CREDENTIALS:-}"
@@ -194,5 +193,5 @@ chmod 777 data/files data/podcast
 
 run_publisher "ghcr.io/edyo/appu:${IMAGE_TAG}" "${AWS_CREDENTIALS_PATH}"
 
-./feedupdater "${INPUT_FEED_URL}" "${INPUT_EPISODE}.yaml" > new_feed.xml
+./feedupdater "${INPUT_EPISODE}.yaml" > new_feed.xml
 ./uploader new_feed.xml "${INPUT_FEED}" "${INPUT_EPISODE}.yaml"

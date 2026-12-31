@@ -770,9 +770,8 @@ def main():
             fixtures.routes["/podcast/{}".format(EPISODE_MP3)] = edited
 
             print("Running documented feedupdater command")
-            feed_url = "{}/podcast/feed.xml".format(host_http)
             stdout, stderr = run(
-                ["./feedupdater", feed_url, EPISODE_YAML],
+                ["./feedupdater", EPISODE_YAML],
                 cwd=str(workspace),
                 env=epidator_env,
                 stdout_path=str(workspace / "new_feed.xml"),

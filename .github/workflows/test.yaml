@@ -153,7 +153,6 @@ jobs:
         with:
           episode: ${{ env.PUBLISH_ACTION_EPISODE }}
           feed: ${{ env.PUBLISH_ACTION_FEED }}
-          feed-url: ${{ env.PUBLISH_ACTION_FEED_URL }}
           podcast-yaml: ${{ env.PUBLISH_ACTION_PODCAST_YAML }}
           drive-credentials: ${{ env.PUBLISH_ACTION_DRIVE_CREDENTIALS }}
           aws-credentials: ${{ env.PUBLISH_ACTION_AWS_CREDENTIALS }}

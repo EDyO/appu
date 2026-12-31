@@ -106,7 +106,6 @@ def prepare_env(state):
             "AWS_ENDPOINT_URL": state["aws_endpoint"],
             "PUBLISH_ACTION_EPISODE": seq.TRACK,
             "PUBLISH_ACTION_FEED": seq.FEED_KEY,
-            "PUBLISH_ACTION_FEED_URL": state["feed_url"],
             "PUBLISH_ACTION_PODCAST_YAML": state["podcast_yaml"],
             "PUBLISH_ACTION_DRIVE_CREDENTIALS": state["drive_credentials"],
             "PUBLISH_ACTION_AWS_CREDENTIALS": state["aws_credentials"],
@@ -134,7 +133,6 @@ def write_github_env(state):
         # on the local stubs.
         "PUBLISH_ACTION_EPISODE",
         "PUBLISH_ACTION_FEED",
-        "PUBLISH_ACTION_FEED_URL",
         "PUBLISH_ACTION_PODCAST_YAML",
         "PUBLISH_ACTION_DRIVE_CREDENTIALS",
         "PUBLISH_ACTION_AWS_CREDENTIALS",
