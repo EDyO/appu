@@ -145,7 +145,7 @@ For local testing without AWS, set `AWS_ENDPOINT_URL` to a stub that accepts S3 
 
 The same sequence is available as a composite Action at `.github/actions/publish-episode`. Callers keep checkout, secrets, and downloads of their own configs and master. The Action fetches or builds the appu artifacts and runs the documented commands.
 
-`v0.0.8` already contains this Action, but that release does not forward `AWS_PROFILE`. Named profiles need a SHA, branch, or a later release. `v0.0.7` does not contain this Action. This Action reads `feedURL` from `podcast-yaml` and runs `./feedupdater <episode>.yaml`. A post-#48 Action cannot call `v0.0.8` binaries, because those binaries still expect the feed URL argument. `appu-version` must be a release that contains the new CLI. Until that release exists, pin a commit SHA or branch, or use `appu-version: local`.
+`v0.0.8` is the live pin and still expects `feed-url` plus the two-argument `feedupdater`. This Action reads `feedURL` from `podcast-yaml` and runs `./feedupdater <episode>.yaml`. This Action needs a later release that contains the one-argument CLI. Until that release exists, callers of this Action should pin a commit SHA or branch, and use `appu-version: local` or another source that contains the new CLI. Named profiles still need a SHA, branch, or a later release, because `v0.0.8` does not forward `AWS_PROFILE`.
 
 ```yaml
 - uses: EDyO/appu/.github/actions/publish-episode@<ref>
@@ -155,7 +155,7 @@ The same sequence is available as a composite Action at `.github/actions/publish
     podcast-yaml: /path/to/your/podcast.yaml
     drive-credentials: /path/to/your/drive_credentials.json
     aws-credentials: /path/to/your/.aws/credentials
-    appu-version: v0.0.8
+    appu-version: local
     working-directory: .
 ```
 
@@ -166,7 +166,7 @@ The same sequence is available as a composite Action at `.github/actions/publish
 | `podcast-yaml` | Path exported as `PODCAST_YAML`. `feedupdater` reads `feedURL` from that file. |
 | `drive-credentials` | Path exported as `DRIVE_CREDENTIALS_FILE`. Unused when `SCRIPT_HTML` is set. |
 | `aws-credentials` | Host path mounted at `/home/appu/.aws/credentials`. When `AWS_PROFILE` is set, the Action also forwards that profile into the publisher container so a named profile in that file is used. The Action does not read `AWS_SHARED_CREDENTIALS_FILE`; pass the credentials file path as this input. |
-| `appu-version` | Release tag such as `v0.0.8`, also used as the `ghcr.io/edyo/appu` image tag. The special value `local` builds the three commands and the image from the Action source. This Action needs a release that contains the one-argument `feedupdater`. `v0.0.8` binaries still expect the feed URL argument. |
+| `appu-version` | Later release tag that contains the one-argument `feedupdater`, also used as the `ghcr.io/edyo/appu` image tag. The special value `local` builds the three commands and the image from the Action source. `v0.0.8` binaries still expect the feed URL argument. |
 | `working-directory` | Directory that already contains `<episode>.master.mp3`. Default `.`. |
 
 `SCRIPT_HTML` and `AWS_ENDPOINT_URL` stay environment variables. When a job sets them, the Action uses those values. When they are unset, Drive and real AWS stay on the production path. When `AWS_PROFILE` is set, the Action forwards it into the publisher container on that production path as well as the local stub path. A named-profile credentials file also needs `AWS_PROFILE` in the job environment on current `main`. Host `uploader` AWS auth stays the caller's environment. See [AWS credentials](#aws-credentials).
