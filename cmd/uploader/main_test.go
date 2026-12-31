@@ -276,18 +276,49 @@ func runUploaderBinary(t *testing.T, bin, workDir string, env []string) (string,
 	return string(output), err
 }
 
-func TestUploaderBinaryUploadsFeedAndInvalidatesAgainstLocalStub(t *testing.T) {
-	bin := buildUploaderBinary(t)
-	server, capture := startAWSStub(t)
-	workDir := t.TempDir()
-	feedBody := "<rss><channel><title>My Podcast</title></channel></rss>"
-	writeUploaderFixtures(t, workDir, feedBody)
-
-	output, err := runUploaderBinary(t, bin, workDir, uploaderEnv(server.URL))
-	if err != nil {
-		t.Fatalf("documented uploader command: %v\n%s", err, output)
+func writeNamedProfileCredentials(t *testing.T, home, profile string) string {
+	t.Helper()
+	awsDir := filepath.Join(home, ".aws")
+	if err := os.MkdirAll(awsDir, 0o755); err != nil {
+		t.Fatalf("create credentials directory: %v", err)
 	}
+	path := filepath.Join(awsDir, "credentials")
+	contents := "[" + profile + "]\naws_access_key_id = testing\naws_secret_access_key = testing\n"
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatalf("write credentials file: %v", err)
+	}
+	return path
+}
 
+func uploaderProfileEnv(endpoint, home, profile, credentialsFile string) []string {
+	env := []string{}
+	for _, item := range os.Environ() {
+		if skipInheritedEnv(item) || strings.HasPrefix(item, "HOME=") {
+			continue
+		}
+		env = append(env, item)
+	}
+	env = append(env,
+		"HOME="+home,
+		"AWS_PROFILE="+profile,
+		"AWS_SHARED_CREDENTIALS_FILE="+credentialsFile,
+		"AWS_EC2_METADATA_DISABLED=true",
+		"AWS_REGION=eu-central-1",
+		"HTTP_PROXY=http://127.0.0.1:1",
+		"HTTPS_PROXY=http://127.0.0.1:1",
+		"http_proxy=http://127.0.0.1:1",
+		"https_proxy=http://127.0.0.1:1",
+		"NO_PROXY=127.0.0.1,localhost",
+		"no_proxy=127.0.0.1,localhost",
+	)
+	if endpoint != "" {
+		env = append(env, "AWS_ENDPOINT_URL="+endpoint)
+	}
+	return env
+}
+
+func assertUploaderStubUpload(t *testing.T, capture *awsStubCapture, feedBody string) {
+	t.Helper()
 	capture.mu.Lock()
 	defer capture.mu.Unlock()
 
@@ -312,6 +343,43 @@ func TestUploaderBinaryUploadsFeedAndInvalidatesAgainstLocalStub(t *testing.T) {
 	if !strings.Contains(capture.cloudFrontBody, "<Path>/feed.xml</Path>") {
 		t.Errorf("invalidation body does not contain path /feed.xml:\n%s", capture.cloudFrontBody)
 	}
+}
+
+func TestUploaderBinaryUploadsFeedAndInvalidatesAgainstLocalStub(t *testing.T) {
+	bin := buildUploaderBinary(t)
+	server, capture := startAWSStub(t)
+	workDir := t.TempDir()
+	feedBody := "<rss><channel><title>My Podcast</title></channel></rss>"
+	writeUploaderFixtures(t, workDir, feedBody)
+
+	output, err := runUploaderBinary(t, bin, workDir, uploaderEnv(server.URL))
+	if err != nil {
+		t.Fatalf("documented uploader command: %v\n%s", err, output)
+	}
+
+	assertUploaderStubUpload(t, capture, feedBody)
+}
+
+func TestUploaderBinaryUploadsWithNamedCredentialsProfile(t *testing.T) {
+	bin := buildUploaderBinary(t)
+	server, capture := startAWSStub(t)
+	workDir := t.TempDir()
+	feedBody := "<rss><channel><title>My Podcast</title></channel></rss>"
+	writeUploaderFixtures(t, workDir, feedBody)
+
+	home := t.TempDir()
+	credentialsFile := writeNamedProfileCredentials(t, home, "appu")
+	output, err := runUploaderBinary(
+		t,
+		bin,
+		workDir,
+		uploaderProfileEnv(server.URL, home, "appu", credentialsFile),
+	)
+	if err != nil {
+		t.Fatalf("uploader with AWS_PROFILE and named credentials profile: %v\n%s", err, output)
+	}
+
+	assertUploaderStubUpload(t, capture, feedBody)
 }
 
 func TestUploaderBinaryMissingFeedFile(t *testing.T) {

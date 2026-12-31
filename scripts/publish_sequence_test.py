@@ -496,12 +496,15 @@ def build_image():
     )
 
 
-def documented_docker_run(workspace, credentials, endpoint):
+def documented_docker_run(workspace, credentials, endpoint, aws_profile=None):
     # Keep the documented mounts and image command. Extra flags only point
     # the container at the local stubs, matching the #150 publisher test.
     # REQUESTS_CA_BUNDLE trusts the local HTTPS audio fixtures; the
     # publisher downloads https URLs and treats plain http as a local path.
-    return [
+    # Pass AWS_PROFILE only when the caller set it, matching the Action and
+    # the documented docker run. Sequence fixtures keep [default] and leave
+    # AWS_PROFILE unset.
+    command = [
         "docker",
         "run",
         "--rm",
@@ -518,12 +521,19 @@ def documented_docker_run(workspace, credentials, endpoint):
         "{}/data/cfg:/home/appu/cfg".format(workspace),
         "-v",
         "{}:/home/appu/.aws/credentials".format(credentials),
-        "-v",
-        "{}/data/files:/home/appu/files".format(workspace),
-        "-v",
-        "{}/data/podcast:/home/appu/podcast".format(workspace),
-        IMAGE,
     ]
+    if aws_profile:
+        command.extend(["-e", "AWS_PROFILE={}".format(aws_profile)])
+    command.extend(
+        [
+            "-v",
+            "{}/data/files:/home/appu/files".format(workspace),
+            "-v",
+            "{}/data/podcast:/home/appu/podcast".format(workspace),
+            IMAGE,
+        ]
+    )
+    return command
 
 
 def assert_contains(text, needle, label):
@@ -743,7 +753,12 @@ def main():
             print("Running documented Docker publisher against {}".format(host_aws))
             docker_env = isolated_env({"HOME": str(home), "PWD": str(workspace)})
             stdout, stderr = run(
-                documented_docker_run(workspace, credentials, host_aws),
+                documented_docker_run(
+                    workspace,
+                    credentials,
+                    host_aws,
+                    aws_profile=docker_env.get("AWS_PROFILE"),
+                ),
                 cwd=str(workspace),
                 env=docker_env,
             )

@@ -166,12 +166,12 @@ def write_config(path):
     )
 
 
-def write_credentials(path):
+def write_credentials(path, profile="default"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         "\n".join(
             [
-                "[default]",
+                "[{}]".format(profile),
                 "aws_access_key_id = testing",
                 "aws_secret_access_key = testing",
                 "",
@@ -179,6 +179,25 @@ def write_credentials(path):
         )
     )
     path.chmod(0o644)
+
+
+def isolated_env(extra=None):
+    env = {}
+    skip = {
+        "AWS_ENDPOINT_URL",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_PROFILE",
+        "AWS_SHARED_CREDENTIALS_FILE",
+        "AWS_CONFIG_FILE",
+    }
+    for key, value in os.environ.items():
+        if key not in skip:
+            env[key] = value
+    if extra:
+        env.update(extra)
+    return env
 
 
 def generate_mp3(files_dir, filename, frequency, duration):
@@ -220,7 +239,7 @@ def prepare_workspace(workspace):
         directory.mkdir(parents=True)
         directory.chmod(0o777)
     write_config(cfg_dir / "config.cfg")
-    write_credentials(credentials)
+    write_credentials(credentials, profile="default")
     (files_dir / "cover.png").write_bytes(COVER_PNG)
     (files_dir / "cover.png").chmod(0o644)
     generate_mp3(files_dir, "mypodcast-1.master.mp3", 440, 3)
@@ -228,30 +247,66 @@ def prepare_workspace(workspace):
     return credentials
 
 
-def documented_docker_run(workspace, credentials, endpoint):
-    return [
+def documented_docker_run(
+    workspace,
+    credentials,
+    endpoint=None,
+    aws_profile=None,
+    extra_args=None,
+    mount_credentials=True,
+):
+    command = [
         "docker",
         "run",
         "--rm",
-        # The documented mounts stay the same. These extra flags only
-        # point the container at the local stub and dummy credentials.
-        "--add-host=host.docker.internal:host-gateway",
-        "-e",
-        "AWS_ENDPOINT_URL={}".format(endpoint),
-        "-e",
-        "AWS_DEFAULT_REGION=eu-central-1",
-        "-e",
-        "AWS_EC2_METADATA_DISABLED=true",
+        # The documented mounts stay the same. Extra flags only point the
+        # container at the local stub when endpoint is set.
         "-v",
         "{}:/home/appu/cfg".format(workspace / "data" / "cfg"),
-        "-v",
-        "{}:/home/appu/.aws/credentials".format(credentials),
-        "-v",
-        "{}:/home/appu/files".format(workspace / "data" / "files"),
-        "-v",
-        "{}:/home/appu/podcast".format(workspace / "data" / "podcast"),
-        IMAGE,
     ]
+    if mount_credentials:
+        command.extend(
+            [
+                "-v",
+                "{}:/home/appu/.aws/credentials".format(credentials),
+            ]
+        )
+    if aws_profile:
+        command.extend(["-e", "AWS_PROFILE={}".format(aws_profile)])
+    if endpoint:
+        command.extend(
+            [
+                "--add-host=host.docker.internal:host-gateway",
+                "-e",
+                "AWS_ENDPOINT_URL={}".format(endpoint),
+                "-e",
+                "AWS_DEFAULT_REGION=eu-central-1",
+                "-e",
+                "AWS_EC2_METADATA_DISABLED=true",
+            ]
+        )
+    command.extend(
+        [
+            "-v",
+            "{}:/home/appu/files".format(workspace / "data" / "files"),
+            "-v",
+            "{}:/home/appu/podcast".format(workspace / "data" / "podcast"),
+            IMAGE,
+        ]
+    )
+    if extra_args:
+        command.extend(extra_args)
+    return command
+
+
+def run_allow_failure(command, cwd=None, env=None):
+    return subprocess.run(
+        command,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
 
 
 def assert_upload(workspace, stub):
@@ -298,19 +353,98 @@ def main():
             workspace = Path(tmp)
             credentials = prepare_workspace(workspace)
             endpoint = "http://host.docker.internal:{}".format(port)
-            print("Running documented docker publisher against {}".format(endpoint))
-            result = run(documented_docker_run(workspace, credentials, endpoint))
+            docker_env = isolated_env()
+
+            print(
+                "Running documented docker publisher with [default] "
+                "credentials and AWS_PROFILE unset against {}".format(endpoint)
+            )
+            result = run(
+                documented_docker_run(workspace, credentials, endpoint),
+                env=docker_env,
+            )
             if result.stdout:
                 print(result.stdout, end="")
             if result.stderr:
                 print(result.stderr, end="")
             assert_upload(workspace, stub)
+
+            print(
+                "Running documented docker publisher with an [appu] "
+                "credentials file and AWS_PROFILE=appu"
+            )
+            write_credentials(credentials, profile="appu")
+            stub.objects.clear()
+            result = run(
+                documented_docker_run(
+                    workspace,
+                    credentials,
+                    endpoint,
+                    aws_profile="appu",
+                ),
+                env=isolated_env({"AWS_PROFILE": "appu"}),
+            )
+            if result.stdout:
+                print(result.stdout, end="")
+            if result.stderr:
+                print(result.stderr, end="")
+            assert_upload(workspace, stub)
+
+            print(
+                "Running documented docker publisher with an [appu] "
+                "credentials file and AWS_PROFILE unset"
+            )
+            stub.objects.clear()
+            failed = run_allow_failure(
+                documented_docker_run(workspace, credentials, endpoint),
+                env=docker_env,
+            )
+            if failed.stdout:
+                print(failed.stdout, end="")
+            if failed.stderr:
+                print(failed.stderr, end="")
+            if failed.returncode == 0:
+                raise SystemExit(
+                    "documented Docker publisher succeeded with an [appu] "
+                    "credentials file when AWS_PROFILE was not passed"
+                )
+            if stub.objects.get((BUCKET, FINAL_FILE)) is not None:
+                raise SystemExit(
+                    "stub received an upload from an [appu] credentials "
+                    "file when AWS_PROFILE was not passed"
+                )
+
+            print("Running documented docker publisher --no-upload without AWS credentials")
+            no_upload = run(
+                documented_docker_run(
+                    workspace,
+                    credentials,
+                    extra_args=[
+                        "/usr/local/bin/python",
+                        "/home/appu/appu.py",
+                        "--no-upload",
+                    ],
+                    mount_credentials=False,
+                ),
+                env=docker_env,
+            )
+            if no_upload.stdout:
+                print(no_upload.stdout, end="")
+            if no_upload.stderr:
+                print(no_upload.stderr, end="")
+            output = workspace / "data" / FINAL_FILE
+            if not output.is_file() or output.stat().st_size <= 0:
+                raise SystemExit(
+                    "--no-upload did not write the edited MP3 to {}".format(output)
+                )
     finally:
         stub.stop()
 
     print(
         "documented Docker publisher uploaded {} to local stub bucket {} "
-        "with Content-Type audio/mpeg".format(FINAL_FILE, BUCKET)
+        "with Content-Type audio/mpeg for [default] and AWS_PROFILE=appu, "
+        "rejected the named profile when AWS_PROFILE was not passed, and "
+        "--no-upload succeeded with no AWS credentials".format(FINAL_FILE, BUCKET)
     )
     return 0
 

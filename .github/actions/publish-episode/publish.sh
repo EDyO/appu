@@ -124,6 +124,12 @@ run_publisher() {
 		-v "${WORKDIR}/data/files:/home/appu/files"
 		-v "${WORKDIR}/data/podcast:/home/appu/podcast"
 	)
+	# Production and stub paths both need the documented profile when the
+	# caller set AWS_PROFILE. Leave it unset so [default] in the mounted
+	# credentials file still works.
+	if [ -n "${AWS_PROFILE:-}" ]; then
+		docker_args+=(-e "AWS_PROFILE=${AWS_PROFILE}")
+	fi
 	if [ -n "${AWS_ENDPOINT_URL:-}" ]; then
 		docker_args+=(
 			--add-host=host.docker.internal:host-gateway

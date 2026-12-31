@@ -17,7 +17,7 @@ inputs:
     description: Path exported as DRIVE_CREDENTIALS_FILE. Unused when SCRIPT_HTML is set.
     required: true
   aws-credentials:
-    description: Host path mounted at /home/appu/.aws/credentials.
+    description: Host path mounted at /home/appu/.aws/credentials. When AWS_PROFILE is set, it is forwarded into the publisher container.
     required: true
   appu-version:
     description: Release tag such as v0.0.7, also used as the ghcr.io/edyo/appu image tag. Use local to build from the checked-out Action source.

@@ -78,16 +78,20 @@ These commands match the [publish pipeline](../README.md#publish-pipeline) in th
    docker run --rm \
      -v ${PWD}/data/cfg:/home/appu/cfg \
      -v ${HOME}/.aws/credentials:/home/appu/.aws/credentials \
+     -e AWS_PROFILE \
      -v ${PWD}/data/files:/home/appu/files \
      -v ${PWD}/data/podcast:/home/appu/podcast \
      ghcr.io/edyo/appu:local
    ```
+
+   The credentials file stays mounted at `/home/appu/.aws/credentials`. `-e AWS_PROFILE` passes the documented host profile into the container when `AWS_PROFILE` is set. Leave `AWS_PROFILE` unset to use the `[default]` profile from that mounted file.
 
    To skip S3 upload, keep those mounts and pass `--no-upload` to the default image command:
    ```bash
    docker run --rm \
      -v ${PWD}/data/cfg:/home/appu/cfg \
      -v ${HOME}/.aws/credentials:/home/appu/.aws/credentials \
+     -e AWS_PROFILE \
      -v ${PWD}/data/files:/home/appu/files \
      -v ${PWD}/data/podcast:/home/appu/podcast \
      ghcr.io/edyo/appu:local \

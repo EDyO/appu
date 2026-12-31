@@ -71,10 +71,16 @@ docker build -t ghcr.io/edyo/appu:local appu/.
 docker run --rm \
 	-v ${PWD}/data/cfg:/home/appu/cfg \
 	-v ${HOME}/.aws/credentials:/home/appu/.aws/credentials \
+	-e AWS_PROFILE \
 	-v ${PWD}/data/files:/home/appu/files \
 	-v ${PWD}/data/podcast:/home/appu/podcast \
 	ghcr.io/edyo/appu:local
 ```
+
+The credentials file stays mounted at `/home/appu/.aws/credentials`.
+`-e AWS_PROFILE` passes the documented profile into the container when
+`AWS_PROFILE` is set. Leave `AWS_PROFILE` unset to use the `[default]`
+profile from that mounted file.
 
 #### Download and update the feed
 
@@ -122,11 +128,11 @@ Until the next appu release, pin a commit SHA or branch, or call the checked-out
 | `feed-url` | Feed URL passed to `feedupdater`. |
 | `podcast-yaml` | Path exported as `PODCAST_YAML`. |
 | `drive-credentials` | Path exported as `DRIVE_CREDENTIALS_FILE`. Unused when `SCRIPT_HTML` is set. |
-| `aws-credentials` | Host path mounted at `/home/appu/.aws/credentials`. |
+| `aws-credentials` | Host path mounted at `/home/appu/.aws/credentials`. When `AWS_PROFILE` is set, the Action also forwards that profile into the publisher container. |
 | `appu-version` | Release tag such as `v0.0.7`, also used as the `ghcr.io/edyo/appu` image tag. The special value `local` builds the three commands and the image from the Action source. |
 | `working-directory` | Directory that already contains `<episode>.master.mp3`. Default `.`. |
 
-`SCRIPT_HTML` and `AWS_ENDPOINT_URL` stay environment variables. When a job sets them, the Action uses those values. When they are unset, Drive and real AWS stay on the production path. Host `uploader` AWS auth stays the caller's environment.
+`SCRIPT_HTML` and `AWS_ENDPOINT_URL` stay environment variables. When a job sets them, the Action uses those values. When they are unset, Drive and real AWS stay on the production path. When `AWS_PROFILE` is set, the Action forwards it into the publisher container on that production path as well as the local stub path. Host `uploader` AWS auth stays the caller's environment.
 
 CI checks the Action with `appu-version: local` against the same local fixtures as the documented publish sequence. That job does not talk to real Drive, S3, CloudFront, or a production episode.
 
