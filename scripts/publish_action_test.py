@@ -30,6 +30,7 @@ STOP_NAME = "stop"
 STATE_NAME = "state.json"
 PID_NAME = "prepare.pid"
 PERSIST_NAME = "aws-stub"
+W3C_PERSIST_NAME = "w3c-stub"
 WORKSPACE_NAME = "workspace"
 WAIT_SECONDS = 180
 
@@ -71,6 +72,18 @@ class PersistedAWSStub:
         )
 
 
+class PersistedW3CStub:
+    """Read-only view of LocalW3CStub requests written for a later process."""
+
+    def __init__(self, persist_dir):
+        requests_path = Path(persist_dir) / "requests.json"
+        self.requests = (
+            json.loads(requests_path.read_text())
+            if requests_path.is_file()
+            else []
+        )
+
+
 def fail(message):
     raise SystemExit(message)
 
@@ -84,6 +97,7 @@ def state_paths(state_dir):
         "state": state_dir / STATE_NAME,
         "pid": state_dir / PID_NAME,
         "persist": state_dir / PERSIST_NAME,
+        "w3c_persist": state_dir / W3C_PERSIST_NAME,
         "workspace": state_dir / WORKSPACE_NAME,
     }
 
@@ -104,6 +118,7 @@ def prepare_env(state):
         {
             "SCRIPT_HTML": state["script_html"],
             "AWS_ENDPOINT_URL": state["aws_endpoint"],
+            "W3C_FEED_VALIDATOR_URL": state["w3c_endpoint"],
             "PUBLISH_ACTION_EPISODE": seq.TRACK,
             "PUBLISH_ACTION_FEED": seq.FEED_KEY,
             "PUBLISH_ACTION_PODCAST_YAML": state["podcast_yaml"],
@@ -122,6 +137,7 @@ def write_github_env(state):
     for key in (
         "SCRIPT_HTML",
         "AWS_ENDPOINT_URL",
+        "W3C_FEED_VALIDATOR_URL",
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",
         "AWS_EC2_METADATA_DISABLED",
@@ -223,6 +239,7 @@ def prepare(state_dir):
 
     fixtures = seq.FixtureHTTPServer()
     aws_stub = seq.LocalAWSStub(persist_dir=paths["persist"])
+    w3c_stub = seq.LocalW3CStub(persist_dir=paths["w3c_persist"])
     audio_fixtures = None
     stop_flag = {"stop": False}
 
@@ -234,8 +251,10 @@ def prepare(state_dir):
 
     http_port = fixtures.start()
     aws_port = aws_stub.start()
+    w3c_port = w3c_stub.start()
     host_http = "http://{}:{}".format(seq.DOCKER_HOST, http_port)
     host_aws = "http://{}:{}".format(seq.DOCKER_HOST, aws_port)
+    local_w3c = "http://127.0.0.1:{}".format(w3c_port)
 
     try:
         audio_fixtures = seq.FixtureHTTPServer(
@@ -282,7 +301,9 @@ def prepare(state_dir):
             "http_base": host_http,
             "https_base": host_https,
             "aws_endpoint": host_aws,
+            "w3c_endpoint": local_w3c,
             "persist_dir": str(paths["persist"]),
+            "w3c_persist_dir": str(paths["w3c_persist"]),
             "feed_bytes_path": str(root / "test_data" / "local-feed.xml"),
         }
         write_json(paths["state"], state)
@@ -298,6 +319,7 @@ def prepare(state_dir):
         if audio_fixtures is not None:
             audio_fixtures.stop()
         aws_stub.stop()
+        w3c_stub.stop()
         if paths["ready"].exists():
             paths["ready"].unlink()
     return 0
@@ -310,7 +332,7 @@ def assert_outputs(state_dir):
     stub = PersistedAWSStub(persist_dir)
     feed_bytes = Path(state["feed_bytes_path"]).read_bytes()
 
-    for command in ("epidator", "feedupdater", "uploader"):
+    for command in ("epidator", "feedupdater", "feedvalidator", "uploader"):
         binary = workspace / command
         if not binary.is_file():
             fail("Action did not place ./{} in {}".format(command, workspace))
@@ -323,6 +345,10 @@ def assert_outputs(state_dir):
         state["episode_url"],
         len(edited),
         feed_bytes,
+    )
+    seq.assert_w3c_stub(
+        PersistedW3CStub(state["w3c_persist_dir"]),
+        (workspace / "new_feed.xml").read_text(),
     )
     seq.assert_uploaded_feed(workspace, stub)
     print(

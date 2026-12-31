@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Run the documented publish sequence against local fixtures.
 
-The job builds the three Go commands and the documented Docker image,
-serves local HTTP and AWS stubs, then runs epidator, the documented
-Docker publisher, feedupdater, and uploader in that order. Overrides
-from the earlier child issues keep Drive, S3, CloudFront, and the
-public network out of the run.
+The job builds the four Go commands and the documented Docker image,
+serves local HTTP, AWS, and W3C stubs, then runs epidator, the
+documented Docker publisher, feedupdater, feedvalidator, and uploader
+in that order. Overrides from the earlier child issues keep Drive, S3,
+CloudFront, the public W3C Feed Validator, and the public network out
+of the run.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 
 IMAGE = "ghcr.io/edyo/appu:local"
@@ -254,6 +255,84 @@ class LocalAWSStub:
             self._thread.join(timeout=5)
 
 
+class LocalW3CStub:
+    """SOAP stub for the W3C Feed Validator rawdata POST."""
+
+    VALID_SOAP = """<?xml version="1.0" encoding="UTF-8"?>
+<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">
+<env:Body>
+<m:feedvalidationresponse xmlns:m="http://www.w3.org/2005/10/feed-validator">
+  <m:validity>true</m:validity>
+  <m:errors>
+    <m:errorcount>0</m:errorcount>
+    <m:errorlist></m:errorlist>
+  </m:errors>
+  <m:warnings>
+    <m:warningcount>0</m:warningcount>
+    <m:warninglist></m:warninglist>
+  </m:warnings>
+</m:feedvalidationresponse>
+</env:Body>
+</env:Envelope>
+"""
+
+    def __init__(self, persist_dir=None):
+        self.requests = []
+        self.persist_dir = Path(persist_dir) if persist_dir is not None else None
+        self._lock = threading.Lock()
+        self._server = None
+        self._thread = None
+        if self.persist_dir is not None:
+            self.persist_dir.mkdir(parents=True, exist_ok=True)
+            self._write_persist_state()
+
+    def _write_persist_state(self):
+        if self.persist_dir is None:
+            return
+        (self.persist_dir / "requests.json").write_text(
+            json.dumps(self.requests) + "\n"
+        )
+
+    def start(self):
+        stub = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length) if length else b""
+                parsed = parse_qs(body.decode("utf-8"), keep_blank_values=True)
+                record = {
+                    "path": unquote(urlparse(self.path).path),
+                    "output": (parsed.get("output") or [""])[0],
+                    "manual": (parsed.get("manual") or [""])[0],
+                    "rawdata": (parsed.get("rawdata") or [""])[0],
+                }
+                with stub._lock:
+                    stub.requests.append(record)
+                    stub._write_persist_state()
+                payload = stub.VALID_SOAP.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/soap+xml; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        self._server = ThreadingHTTPServer(("0.0.0.0", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        return self._server.server_address[1]
+
+    def stop(self):
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+
 def repo_root():
     return Path(__file__).resolve().parents[1]
 
@@ -356,6 +435,7 @@ def isolated_env(extra=None):
         "SCRIPT_HTML",
         "DRIVE_CREDENTIALS_FILE",
         "AWS_ENDPOINT_URL",
+        "W3C_FEED_VALIDATOR_URL",
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",
         "AWS_SESSION_TOKEN",
@@ -480,7 +560,7 @@ def generate_mp3(output_dir, filename, frequency, duration):
 
 def build_commands(workspace):
     root = repo_root()
-    for command in ("epidator", "feedupdater", "uploader"):
+    for command in ("epidator", "feedupdater", "feedvalidator", "uploader"):
         print("Building ./{}".format(command))
         run(
             ["go", "build", "-o", str(workspace / command), "./cmd/{}".format(command)],
@@ -644,6 +724,18 @@ def assert_updated_feed(workspace, episode_url, episode_length, fixture_feed):
         fail("feed_podcast.xml should keep the downloaded feed, not the updated episode")
 
 
+def assert_w3c_stub(stub, new_feed):
+    if not stub.requests:
+        fail("feedvalidator did not call the local W3C stub")
+    request = stub.requests[0]
+    if request.get("output") != "soap12":
+        fail("W3C stub output = {!r}, want soap12".format(request.get("output")))
+    if request.get("manual") != "1":
+        fail("W3C stub manual = {!r}, want 1".format(request.get("manual")))
+    if request.get("rawdata") != new_feed:
+        fail("W3C stub rawdata does not match new_feed.xml")
+
+
 def assert_uploaded_feed(workspace, stub):
     new_feed = (workspace / "new_feed.xml").read_bytes()
     stored = stub.objects.get((BUCKET, FEED_KEY))
@@ -683,11 +775,14 @@ def main():
 
     fixtures = FixtureHTTPServer()
     aws_stub = LocalAWSStub()
+    w3c_stub = LocalW3CStub()
     http_port = fixtures.start()
     aws_port = aws_stub.start()
+    w3c_port = w3c_stub.start()
     host_http = "http://{}:{}".format(DOCKER_HOST, http_port)
     host_aws = "http://{}:{}".format(DOCKER_HOST, aws_port)
     local_aws = "http://127.0.0.1:{}".format(aws_port)
+    local_w3c = "http://127.0.0.1:{}".format(w3c_port)
     audio_fixtures = None
 
     try:
@@ -781,6 +876,24 @@ def main():
             episode_url = "{}/podcast/{}".format(host_http, EPISODE_MP3)
             assert_updated_feed(workspace, episode_url, len(edited), feed_bytes)
 
+            print("Running documented feedvalidator command")
+            validator_env = isolated_env(
+                {
+                    "HOME": str(home),
+                    "W3C_FEED_VALIDATOR_URL": local_w3c,
+                }
+            )
+            stdout, stderr = run(
+                ["./feedvalidator", "new_feed.xml"],
+                cwd=str(workspace),
+                env=validator_env,
+            )
+            if stdout:
+                print(stdout, end="")
+            if stderr:
+                print(stderr, end="")
+            assert_w3c_stub(w3c_stub, (workspace / "new_feed.xml").read_text())
+
             print("Running documented uploader command")
             uploader_env = isolated_env(
                 {
@@ -803,6 +916,7 @@ def main():
         if audio_fixtures is not None:
             audio_fixtures.stop()
         aws_stub.stop()
+        w3c_stub.stop()
 
     print(
         "documented publish sequence completed with local fixtures: "
