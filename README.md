@@ -38,15 +38,48 @@ The publisher accepts `.mp3`, `.mp4`, and `.m4a` masters and jingles. If an
 MP4 file has a video track, appu uses the audio track. Published episode
 files, S3 uploads, and feed enclosures stay MP3.
 
+### AWS credentials
+
+`uploader` and the Python publisher look up AWS credentials from the environment. Use `AWS_PROFILE` to choose a named profile in the credentials file. Use `AWS_SHARED_CREDENTIALS_FILE` to point host tools at a credentials file other than `${HOME}/.aws/credentials`.
+
+#### Named profile, documented credentials path
+
+Put the keys under `[appu]` in `${HOME}/.aws/credentials` and export `AWS_PROFILE=appu`. Host `uploader` then uses that profile through the AWS SDK for Go v1 default chain. The documented Docker run mounts that same file and forwards `AWS_PROFILE`, so the container reads `[appu]`. On current `main`, the Publish episode Action does the same when the job environment has `AWS_PROFILE`.
+
+#### Default profile
+
+Leave `AWS_PROFILE` unset to use `[default]` from the credentials file. Host `uploader` uses `[default]` from `${HOME}/.aws/credentials` unless `AWS_SHARED_CREDENTIALS_FILE` points at another file. The documented Docker mount, or Action input `aws-credentials`, must then contain a `[default]` profile. CI fixtures and the current infrastructure Docker path use this default-profile setup.
+
+#### Non-default credentials file on the host
+
+Set `AWS_SHARED_CREDENTIALS_FILE` to that file for host `uploader` and for a host Python publisher run. The documented publish sequence uses Docker, and that Docker run does not inherit `AWS_SHARED_CREDENTIALS_FILE`. Change the Docker mount source, or the Action input `aws-credentials`, to the same file. Inside the container the credentials file is always `/home/appu/.aws/credentials`, so keep the host `AWS_SHARED_CREDENTIALS_FILE` path on the host.
+
+#### Environment keys
+
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` still authenticate host `uploader` through the SDK chain, ahead of the shared credentials file. The documented Docker run still authenticates from the mounted credentials file. Infrastructure already uses this split: host keys for `uploader`, and a mounted credentials file for the container.
+
+#### Config file profiles
+
+The documented Docker run does not mount `~/.aws/config`. Host `uploader` uses AWS SDK for Go v1 and loads `~/.aws/config` only when `AWS_SDK_LOAD_CONFIG` is set. Keep documented profiles in the credentials file.
+
+#### Other environment variables and flags
+
+`AWS_ENDPOINT_URL` is a local stub override, not a credential setting. Leave it unset for production AWS. `--no-upload` still skips publisher AWS credentials.
+
+The host Python publisher, if you run it outside Docker, uses the boto3 default chain, including `AWS_PROFILE` and `AWS_SHARED_CREDENTIALS_FILE`. The documented publish sequence runs that publisher in Docker.
+
 ### Publish pipeline
 
-The following are some environment variables you'll need to specify to have this running.
+The following environment variables are required to have this running:
 
 ```bash
 export PODCAST_YAML=/path/to/your/podcast.yaml
 export DRIVE_CREDENTIALS_FILE=/path/to/your/drive_credentials.json
-export AWS_PROFILE=appu
 ```
+
+AWS credentials are covered in [AWS credentials](#aws-credentials). Set
+`AWS_PROFILE` when the credentials file uses a named profile such as
+`[appu]`. Leave `AWS_PROFILE` unset when that file uses `[default]`.
 
 For local testing without Google Drive, set `SCRIPT_HTML` to a local HTML
 episode script. Leave `SCRIPT_HTML` unset for the production Drive lookup.
@@ -80,7 +113,10 @@ docker run --rm \
 The credentials file stays mounted at `/home/appu/.aws/credentials`.
 `-e AWS_PROFILE` passes the documented profile into the container when
 `AWS_PROFILE` is set. Leave `AWS_PROFILE` unset to use the `[default]`
-profile from that mounted file.
+profile from that mounted file. The documented Docker run does not
+inherit host `AWS_SHARED_CREDENTIALS_FILE`. If the credentials file is
+not `${HOME}/.aws/credentials`, change the credentials mount source to
+that file. See [AWS credentials](#aws-credentials).
 
 #### Download and update the feed
 
@@ -128,11 +164,13 @@ Until the next appu release, pin a commit SHA or branch, or call the checked-out
 | `feed-url` | Feed URL passed to `feedupdater`. |
 | `podcast-yaml` | Path exported as `PODCAST_YAML`. |
 | `drive-credentials` | Path exported as `DRIVE_CREDENTIALS_FILE`. Unused when `SCRIPT_HTML` is set. |
-| `aws-credentials` | Host path mounted at `/home/appu/.aws/credentials`. When `AWS_PROFILE` is set, the Action also forwards that profile into the publisher container. |
+| `aws-credentials` | Host path mounted at `/home/appu/.aws/credentials`. When `AWS_PROFILE` is set, the Action also forwards that profile into the publisher container so a named profile in that file is used. The Action does not read `AWS_SHARED_CREDENTIALS_FILE`; pass the credentials file path as this input. |
 | `appu-version` | Release tag such as `v0.0.7`, also used as the `ghcr.io/edyo/appu` image tag. The special value `local` builds the three commands and the image from the Action source. |
 | `working-directory` | Directory that already contains `<episode>.master.mp3`. Default `.`. |
 
-`SCRIPT_HTML` and `AWS_ENDPOINT_URL` stay environment variables. When a job sets them, the Action uses those values. When they are unset, Drive and real AWS stay on the production path. When `AWS_PROFILE` is set, the Action forwards it into the publisher container on that production path as well as the local stub path. Host `uploader` AWS auth stays the caller's environment.
+`SCRIPT_HTML` and `AWS_ENDPOINT_URL` stay environment variables. When a job sets them, the Action uses those values. When they are unset, Drive and real AWS stay on the production path. When `AWS_PROFILE` is set, the Action forwards it into the publisher container on that production path as well as the local stub path. A named-profile credentials file also needs `AWS_PROFILE` in the job environment on current `main`. Host `uploader` AWS auth stays the caller's environment. See [AWS credentials](#aws-credentials).
+
+Live publish still pins `EDyO/appu/.github/actions/publish-episode@v0.0.8` until a later appu release. That released Action mounts `aws-credentials` and does not forward `AWS_PROFILE`, so the live pin still needs `[default]` in the file passed as `aws-credentials`.
 
 CI checks the Action with `appu-version: local` against the same local fixtures as the documented publish sequence. That job does not talk to real Drive, S3, CloudFront, or a production episode.
 
